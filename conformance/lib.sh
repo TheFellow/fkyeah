@@ -65,7 +65,7 @@ run_pipeline() {
 }
 
 # run_pipeline_live <dot_file> [extra_args...]
-# Runs the attractor binary WITHOUT --simulate (real API calls).
+# Runs the attractor binary WITHOUT --simulate (real provider calls).
 # Uses --auto-approve --quiet. Sets PIPELINE_EXIT, PIPELINE_STDOUT, PIPELINE_STDERR.
 run_pipeline_live() {
     local dot_file="$1"; shift
@@ -79,14 +79,23 @@ run_pipeline_live() {
     stdout_file="$(mktemp "${TMPDIR:-/tmp}/att-stdout.XXXXXX")"
     stderr_file="$(mktemp "${TMPDIR:-/tmp}/att-stderr.XXXXXX")"
 
-    set +e
-    "$ATTRACTOR_BIN" "$dot_file" \
-        --auto-approve --quiet \
-        --logs "$LOGS_DIR" \
-        ${extra_args[@]+"${extra_args[@]}"} \
-        >"$stdout_file" 2>"$stderr_file"
-    PIPELINE_EXIT=$?
-    set -e
+    if [[ "${CONFORMANCE_SIGNED_IN:-0}" == 1 ]]; then
+        local signed_in_pipeline="$dot_file"
+        if [[ -n "${CONFORMANCE_SIGNED_IN_MODEL:-}" ]]; then
+            signed_in_pipeline="$LOGS_DIR/signed-in.dot"
+            sed -E 's/llm_model="[^"]*"/llm_model="'"${CONFORMANCE_SIGNED_IN_MODEL}"'"/g' \
+                "$dot_file" >"$signed_in_pipeline"
+        fi
+        (
+            cd "$LOGS_DIR"
+            "$ATTRACTOR_BIN" "$signed_in_pipeline" --provider-auth cli --auto-approve --quiet \
+                --logs "$LOGS_DIR" ${extra_args[@]+"${extra_args[@]}"}
+        ) >"$stdout_file" 2>"$stderr_file" || PIPELINE_EXIT=$?
+    else
+        "$ATTRACTOR_BIN" "$dot_file" --auto-approve --quiet \
+            --logs "$LOGS_DIR" ${extra_args[@]+"${extra_args[@]}"} \
+            >"$stdout_file" 2>"$stderr_file" || PIPELINE_EXIT=$?
+    fi
 
     PIPELINE_STDOUT="$(cat "$stdout_file")"
     PIPELINE_STDERR="$(cat "$stderr_file")"
@@ -113,6 +122,11 @@ wait_for_port() {
 # Skips the test if the environment variable is not set.
 require_env() {
     local var_name="$1"
+    if [[ "${CONFORMANCE_SIGNED_IN:-0}" == 1 ]]; then
+        case "$var_name" in
+            OPENAI_API_KEY|ANTHROPIC_API_KEY) return 0 ;;
+        esac
+    fi
     if [[ -z "${!var_name:-}" ]]; then
         skip "$var_name not set"
     fi
@@ -152,6 +166,9 @@ assert_exit_code() {
     _ASSERT_COUNT=$((_ASSERT_COUNT + 1))
     if [[ "$actual" -ne "$expected" ]]; then
         _ASSERT_FAIL=$((_ASSERT_FAIL + 1))
+        if [[ "${CONFORMANCE_SIGNED_IN:-0}" == 1 ]]; then
+            printf '%s\n' "${PIPELINE_STDERR:-}" >&2
+        fi
         echo -e "${RED}ASSERT FAILED:${NC} $label: expected exit code $expected, got $actual" >&2
         return 1
     fi
@@ -319,6 +336,19 @@ assert_node_outcome() {
     assert_file_exists "$status_file" "status.json for $node_id"
     assert_json_field "$status_file" ".outcome" "$expected" \
         "outcome of $node_id"
+    if [[ "${CONFORMANCE_SIGNED_IN:-0}" == 1 && -n "${CONFORMANCE_SIGNED_IN_MODEL:-}" && ( "$node_id" == code || "$node_id" == agent ) ]]; then
+        assert_signed_in_provider "$node_id" "$CONFORMANCE_SIGNED_IN_PROVIDER" "$CONFORMANCE_SIGNED_IN_MODEL"
+    fi
+}
+
+assert_signed_in_provider() {
+    local node_id="$1"
+    local provider="$2"
+    local model="$3"
+    local status_file="$LOGS_DIR/$node_id/status.json"
+    assert_json_field "$status_file" '.context_updates["llm.auth"]' cli "auth of $node_id"
+    assert_json_field "$status_file" '.context_updates["llm.provider"]' "$provider" "provider of $node_id"
+    assert_json_field "$status_file" '.context_updates["llm.model"]' "$model" "model of $node_id"
 }
 
 # ── Test result helpers ─────────────────────────────────────────────
@@ -337,6 +367,10 @@ fail() {
 
 skip() {
     local msg="${1:-}"
+    if [[ "${CONFORMANCE_SIGNED_IN:-0}" == 1 ]]; then
+        printf '%s\n' "${PIPELINE_STDERR:-}" >&2
+        fail "Signed-in conformance requires a pass: $msg"
+    fi
     echo -e "${YELLOW}SKIP${NC}${msg:+: $msg}"
     exit 77
 }
