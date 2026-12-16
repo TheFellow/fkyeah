@@ -132,7 +132,7 @@ module CoreInfrastructure =
     [<Fact>]
     let ``list_models_by_provider returns correct subset`` () =
         let anthropicModels = ModelCatalog.listModelsByProvider "anthropic"
-        Assert.Equal(10, anthropicModels.Length)
+        Assert.Equal(11, anthropicModels.Length)
         Assert.True(anthropicModels |> List.forall (fun m -> m.Provider = "anthropic"))
         let openaiModels = ModelCatalog.listModelsByProvider "openai"
         Assert.Equal(14, openaiModels.Length)
