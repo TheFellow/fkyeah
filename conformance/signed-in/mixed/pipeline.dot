@@ -1,0 +1,8 @@
+digraph signed_in_mixed {
+    start [shape=Mdiamond]
+    codex [shape=box, llm_provider="openai", llm_model="gpt-6-astra", prompt="Respond with exactly CODEX_SIGN_IN_OK."]
+    claude [shape=box, llm_provider="anthropic", llm_model="claude-sonnet-5-5", prompt="Respond with exactly CLAUDE_SIGN_IN_OK."]
+    done [shape=Msquare]
+
+    start -> codex -> claude -> done
+}

@@ -24,6 +24,13 @@ assert_file_exists "$WORKDIR/calculator/__init__.py" "calculator __init__ exists
 assert_file_exists "$WORKDIR/calculator/math_ops.py" "calculator math_ops exists"
 assert_file_exists "$WORKDIR/test_calculator.py" "test_calculator exists"
 
+if [[ "${CONFORMANCE_SIGNED_IN:-0}" == 1 ]]; then
+    # Exercise both the generated test script and the package independently.
+    test_output="$(cd "$WORKDIR" && python3 test_calculator.py)"
+    assert_contains "$test_output" "ALL TESTS PASSED" "generated test suite passes"
+    (cd "$WORKDIR" && python3 -c 'from calculator import add; from calculator.math_ops import multiply; assert add(2, 3) == 5; assert multiply(4, 5) == 20')
+fi
+
 signal=""
 if [[ -f "$LOGS_DIR/agent/tool_output.txt" ]]; then
     signal="$signal\n$(cat "$LOGS_DIR/agent/tool_output.txt")"

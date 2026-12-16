@@ -22,7 +22,7 @@ Run the following fixture matrix through the strict mode of `conformance/run-all
 | Signed-in runtime | Model | Generation fixtures | Coding-agent fixtures |
 | --- | --- | --- | --- |
 | Codex | `gpt-6-astra` | All eight in `07-models/18-gpt-6-astra` | Both in `08-coding-agent/02-gpt-5-3-codex`, parameterized with `gpt-6-astra` for signed-in runs |
-| Claude Code | `claude-sonnet-5` | All eight in `07-models/14-claude-sonnet-5` | Both in `08-coding-agent/04-claude-sonnet-5` |
+| Claude Code | `claude-sonnet-5-5` | All eight in `07-models/14-claude-sonnet-5`, parameterized with `claude-sonnet-5-5` for signed-in runs | Both in `08-coding-agent/04-claude-sonnet-5`, parameterized with `claude-sonnet-5-5` for signed-in runs |
 
 The signed-in run must report **10 passed per provider, zero failures, zero skips**, with live fkyeah stage outcomes and fixture assertions. Also run a mixed graph with one Codex stage and one Claude stage to verify routing under the same invocation. Gemini is outside this acceptance run.
 
@@ -31,5 +31,9 @@ These cases cover the workflow and artifact contracts of the existing tests thro
 ## Baseline on this Mac
 
 - Codex CLI `0.177.4` reports ChatGPT sign-in. Its `gpt-5.3-codex` request failed because that model is unavailable with this ChatGPT account. A key-free, read-only prompt using `gpt-6-astra` returned the expected response and a completed turn.
-- Claude Code `2.1.346` reports Claude.ai sign-in. A key-free, tools-disabled prompt using `claude-sonnet-5` returned the expected response.
+- Claude Code `2.1.346` reports Claude.ai sign-in. Structured output showed that the CLI substituted Opus 5.5 when asked for `claude-sonnet-5`. An explicit `claude-sonnet-5-5` run completed successfully with Sonnet 5.5 as the reported model.
 - The existing Codex and Claude suites selected for the baseline reported 20 skips with API keys unset. A native CLI smoke result establishes account and model access. The strict fkyeah conformance run is the branch completion gate.
+
+## Implementation verification
+
+The strict run passed all 21 cases with API keys and alternate credential overrides unset. Codex and Claude Code each passed all ten pinned cases, and both providers completed stages in the mixed graph. This Mac used Node.js `26.15.0` and Go `1.27.5` selected through `mise` for the test process, with the .NET 10 build running on the installed .NET 11 runtime via `DOTNET_ROLL_FORWARD=Major`.
