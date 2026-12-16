@@ -15,6 +15,24 @@ Built from three [NLSpecs](https://github.com/strongdm/attractor#terminology):
 
 ## Quick Start
 
+### Run with Codex or Claude Code sign-in
+
+Install the provider CLI on the machine running fkyeah. The signed-in conformance run uses Codex CLI `0.177.4` and Claude Code `2.1.346`.
+
+```bash
+codex login                         # ChatGPT account
+claude auth login                   # Claude account
+attractor my-pipeline.dot --provider-auth cli
+```
+
+Sign into each provider your pipeline uses. For example, choose `llm_model="gpt-6-astra"` for Codex or `llm_model="claude-sonnet-5-5"` for Claude Code. A single pipeline can use both providers. Use the same `--provider-auth cli` flag when resuming. For the local HTTP server, start `attractor serve --provider-auth cli` and submit runs with `"simulate": false`.
+
+The provider CLI keeps its own account session. Clear API-key or custom endpoint overrides for the signed-in provider. Generation stages request text with read-only permissions. Coding stages require `--auto-approve` and use the provider's workspace sandbox in the resolved `cwd`. Set `timeout` to bound the entire stage. The provider runs its own tool loop, so fkyeah rejects explicit tool hooks, turn limits, reusable thread IDs, per-command timeouts, max tokens, and reasoning effort in this mode. Subscription usage stays with the provider. HTTP adapter caching and trace output are available in API mode.
+
+See [signed-in conformance](conformance/README.md#codex-and-claude-code-sign-in) for the key-free acceptance run.
+
+### Run with API keys
+
 ```bash
 # Set at least one API key
 export ANTHROPIC_API_KEY=sk-ant-...

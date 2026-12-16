@@ -15,6 +15,7 @@
     <Compile Include="FidelityTests.fs" />
     <Compile Include="CostAggregationTests.fs" />
     <Compile Include="LiveApiTests.fs" />
+    <Compile Include="NativeProviderCliTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -412,13 +412,97 @@ module Handlers =
         interface IHandler with
             member _.Execute(_, _, _, _) = Outcome.Success()
 
+    type NativeExecution =
+        | Generate
+        | Code of autoApprove: bool
+
+    let private runNativeStage mode (node: Node) (graph: Graph) workingDir prompt =
+        let allowWrites = mode <> Generate
+
+        let requested =
+            if node.LlmModel <> "" then
+                node.LlmModel
+            else
+                graph.GetGraphAttrString("llm_model", "")
+
+        let knownModel = ModelCatalog.resolveModel requested
+
+        let provider =
+            if node.LlmProvider <> "" then
+                node.LlmProvider.Trim().ToLowerInvariant()
+            else
+                knownModel
+                |> Option.map _.Provider
+                |> Option.defaultWith (fun () -> inferProviderFromModel requested)
+
+        let model =
+            match knownModel with
+            | Some info -> info.Id
+            | None when requested <> "" -> requested
+            | None when provider = "openai" -> "gpt-6-astra"
+            | None -> "claude-sonnet-5-5"
+
+        let unsupported =
+            [ "tool_hooks.pre"
+              "tool_hooks.post"
+              "max_turns"
+              "max_tool_rounds"
+              "command_timeout"
+              "max_tokens"
+              "reasoning_effort" ]
+            |> List.filter (fun key -> node.GetAttr(key).IsSome)
+
+        let unsupported =
+            if node.ThreadId <> "" && not node.FreshSession then
+                "thread_id" :: unsupported
+            else
+                unsupported
+
+        let timeout =
+            match node.Timeout with
+            | Some duration -> duration.ToTimeSpan()
+            | None -> TimeSpan.FromSeconds(if allowWrites then 180.0 else 120.0)
+
+        if mode = Code false then
+            Result.Error "Signed-in coding stages need --auto-approve to allow workspace edits and commands."
+        elif not unsupported.IsEmpty then
+            let attributes = String.concat ", " unsupported
+            Result.Error($"Signed-in stages cannot enforce these attributes: {attributes}.")
+        elif
+            node.GetAttr("timeout").IsSome
+            && (node.Timeout.IsNone || timeout <= TimeSpan.Zero)
+        then
+            Result.Error "Signed-in stage timeout must be a positive duration."
+        else
+            let request: NativeProviderRunner.Request =
+                { Provider = provider
+                  Model = model
+                  Prompt = prompt
+                  WorkingDirectory = workingDir
+                  Timeout = timeout
+                  AllowWrites = allowWrites }
+
+            request
+            |> NativeProviderRunner.run
+            |> Result.map (fun response ->
+                response.Text,
+                response.ToolOutput,
+                [ "llm.auth", "cli"
+                  "llm.model", model
+                  "llm.provider", provider
+                  "llm.last_node", node.Id ])
+
     /// Codergen handler: LLM task execution
-    type CodergenHandler(?backend: ICodergenBackend) =
+    type CodergenHandler(?backend: ICodergenBackend, ?nativeExecution: NativeExecution) =
         interface IHandler with
             member _.Execute(node, context, graph, logsRoot) =
                 // 1. Build prompt
-                let prompt = if node.Prompt <> "" then node.Prompt else node.Label
-                let prompt = prompt.Replace("$goal", graph.Goal)
+                let prompt =
+                    match nativeExecution with
+                    | Some(Code _) -> buildCodingAgentInput node context graph
+                    | _ ->
+                        let text = if node.Prompt <> "" then node.Prompt else node.Label
+                        text.Replace("$goal", graph.Goal)
 
                 // 2. Write prompt and context snapshot to logs
                 let stageDir, rootDir = resolveStageDirs logsRoot node context
@@ -456,43 +540,46 @@ module Handlers =
 
                 writeStageFile stageDir rootDir "context_budget.json" contextBudgetJson
 
-                // 3. Call backend (once!)
-                match backend with
-                | Some b ->
-                    match b.Run(node, prompt, context) with
-                    | Result.Error outcome ->
-                        writeStatus stageDir rootDir outcome
-                        outcome
-                    | Result.Ok responseText ->
-                        writeStageFile stageDir rootDir "response.md" responseText
-                        // Store up to 10K of response in context so subsequent stages can see it
-                        let contextResponse =
-                            if responseText.Length > 10000 then
-                                responseText.Substring(0, 10000)
-                                + "\n[response truncated for context — full text in logs]"
-                            else
-                                responseText
+                let result =
+                    match nativeExecution with
+                    | Some mode ->
+                        let instructions =
+                            match mode with
+                            | Generate -> preparedContext.SystemMessage
+                            | Code _ -> node.GetAttrString("system_prompt", "")
 
-                        let contextUpdates =
-                            appendKnownLlmContext context [ "last_stage", node.Id; "last_response", contextResponse ]
+                        let input = String.concat "\n\n" [ instructions; prompt ]
 
-                        let outcome =
-                            match tryOutcomeFailFromPattern node responseText contextUpdates with
-                            | Some failOutcome -> failOutcome
-                            | None ->
-                                Outcome.Success(notes = $"Stage completed: {node.Id}", contextUpdates = contextUpdates)
+                        runNativeStage mode node graph workingDir input |> Result.mapError Outcome.Fail
+                    | None ->
+                        match backend with
+                        | Some b -> b.Run(node, prompt, context) |> Result.map (fun text -> text, "", [])
+                        | None -> Result.Ok($"[Simulated] Response for stage: {node.Id}", "", [])
 
-                        let finalOutcome =
-                            applySuccessCriteriaCommand node graph logsRoot stageDir rootDir workingDir outcome
-
-                        writeStatus stageDir rootDir finalOutcome
-                        finalOutcome
-                | None ->
-                    let responseText = $"[Simulated] Response for stage: {node.Id}"
+                match result with
+                | Result.Error outcome ->
+                    writeStatus stageDir rootDir outcome
+                    outcome
+                | Result.Ok(responseText, toolOutput, nativeContext) ->
                     writeStageFile stageDir rootDir "response.md" responseText
 
+                    if toolOutput <> "" then
+                        writeStageFile stageDir rootDir "tool_output.txt" toolOutput
+
+                    let contextResponse =
+                        if responseText.Length > 10000 then
+                            responseText.Substring(0, 10000)
+                            + "\n[response truncated for context — full text in logs]"
+                        else
+                            responseText
+
                     let contextUpdates =
-                        appendKnownLlmContext context [ "last_stage", node.Id; "last_response", responseText ]
+                        let updates = [ "last_stage", node.Id; "last_response", contextResponse ]
+
+                        if nativeExecution.IsSome then
+                            Map.ofList (updates @ nativeContext)
+                        else
+                            appendKnownLlmContext context updates
 
                     let outcome =
                         match tryOutcomeFailFromPattern node responseText contextUpdates with
@@ -1524,7 +1611,8 @@ type HandlerRegistry() =
             ?interviewer: IInterviewer,
             ?backend: ICodergenBackend,
             ?llmClient: Client,
-            ?acpPermissionStrategy: AcpRuntime.PermissionStrategy
+            ?acpPermissionStrategy: AcpRuntime.PermissionStrategy,
+            ?nativeAutoApprove: bool
         ) =
         let registry = HandlerRegistry()
         let interviewer = defaultArg interviewer (AutoApproveInterviewer() :> IInterviewer)
@@ -1536,11 +1624,18 @@ type HandlerRegistry() =
         registry.Register("start", Handlers.StartHandler())
         registry.Register("exit", Handlers.ExitHandler())
 
-        match backend with
-        | Some b -> registry.Register("codergen", Handlers.CodergenHandler(b))
-        | None -> registry.Register("codergen", Handlers.CodergenHandler())
+        let codergen: IHandler =
+            match nativeAutoApprove with
+            | Some _ -> Handlers.CodergenHandler(nativeExecution = Handlers.Generate)
+            | None -> Handlers.CodergenHandler(?backend = backend)
 
-        registry.Register("coding_agent", Handlers.CodingAgentHandler(llmClient))
+        registry.Register("codergen", codergen)
+
+        match nativeAutoApprove with
+        | Some autoApprove ->
+            registry.Register("coding_agent", Handlers.CodergenHandler(nativeExecution = Handlers.Code autoApprove))
+        | None -> registry.Register("coding_agent", Handlers.CodingAgentHandler(llmClient))
+
         registry.Register("wait.human", Handlers.WaitForHumanHandler(interviewer))
         registry.Register("conditional", Handlers.ConditionalHandler())
         // Pass the registry's own Resolve method so parallel branches execute real handlers
@@ -1551,8 +1646,6 @@ type HandlerRegistry() =
         registry.Register("acp.agent", AcpHandlers.AcpAgentHandler(permissionStrategy = acpPermissionStrategy))
         registry.Register("stack.manager_loop", Handlers.ManagerLoopHandler())
 
-        match backend with
-        | Some b -> registry.SetDefault(Handlers.CodergenHandler(b))
-        | None -> registry.SetDefault(Handlers.CodergenHandler())
+        registry.SetDefault(codergen)
 
         registry
