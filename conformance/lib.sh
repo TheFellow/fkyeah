@@ -88,7 +88,7 @@ run_pipeline_live() {
         fi
         (
             cd "$LOGS_DIR"
-            "$ATTRACTOR_BIN" "$signed_in_pipeline" --provider-auth cli --auto-approve --quiet \
+            "$ATTRACTOR_BIN" "$signed_in_pipeline" --auto-approve --quiet \
                 --logs "$LOGS_DIR" ${extra_args[@]+"${extra_args[@]}"}
         ) >"$stdout_file" 2>"$stderr_file" || PIPELINE_EXIT=$?
     else

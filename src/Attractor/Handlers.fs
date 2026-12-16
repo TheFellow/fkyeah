@@ -171,16 +171,16 @@ module Handlers =
             ensureDir rootDir
             File.WriteAllText(Path.Combine(rootDir, fileName), content)
 
+    let private llmUsageKeys =
+        [ "llm.cost_microdollars"
+          "llm.cost_usd"
+          "llm.input_tokens"
+          "llm.output_tokens"
+          "llm.cache_hit" ]
+
     let private appendKnownLlmContext (context: Context) (baseUpdates: (string * string) list) =
         let extraKeys =
-            [ "llm.cost_microdollars"
-              "llm.cost_usd"
-              "llm.input_tokens"
-              "llm.output_tokens"
-              "llm.cache_hit"
-              "llm.model"
-              "llm.provider"
-              "llm.last_node" ]
+            llmUsageKeys @ [ "llm.auth"; "llm.model"; "llm.provider"; "llm.last_node" ]
 
         (baseUpdates, extraKeys)
         ||> List.fold (fun updates key ->
@@ -416,15 +416,14 @@ module Handlers =
         | Generate
         | Code of autoApprove: bool
 
-    let private runNativeStage mode (node: Node) (graph: Graph) workingDir prompt =
-        let allowWrites = mode <> Generate
+    let private requestedModel (node: Node) (graph: Graph) =
+        if node.LlmModel <> "" then
+            node.LlmModel
+        else
+            graph.GetGraphAttrString("llm_model", "")
 
-        let requested =
-            if node.LlmModel <> "" then
-                node.LlmModel
-            else
-                graph.GetGraphAttrString("llm_model", "")
-
+    let private resolveNativeTarget (node: Node) (graph: Graph) =
+        let requested = requestedModel node graph
         let knownModel = ModelCatalog.resolveModel requested
 
         let provider =
@@ -441,6 +440,31 @@ module Handlers =
             | None when requested <> "" -> requested
             | None when provider = "openai" -> "gpt-6-astra"
             | None -> "claude-sonnet-5-5"
+
+        provider, model
+
+    let routeProvider (useNative: string -> bool) (api: IHandler) (native: IHandler) : IHandler =
+        { new IHandler with
+            member _.Execute(node, context, graph, logsRoot) =
+                let provider, model = resolveNativeTarget node graph
+
+                if useNative provider then
+                    native.Execute(node, context, graph, logsRoot)
+                else
+                    let requested = requestedModel node graph
+
+                    let attributes =
+                        if requested = "" && provider <> "openai" then
+                            node.Attributes
+                        else
+                            node.Attributes |> Map.add "llm_model" (AttrValue.String model)
+
+                    context.Set("llm.auth", "api")
+                    api.Execute({ node with Attributes = attributes }, context, graph, logsRoot) }
+
+    let private runNativeStage mode (node: Node) (graph: Graph) workingDir prompt =
+        let allowWrites = mode <> Generate
+        let provider, model = resolveNativeTarget node graph
 
         let unsupported =
             [ "tool_hooks.pre"
@@ -485,12 +509,14 @@ module Handlers =
             request
             |> NativeProviderRunner.run
             |> Result.map (fun response ->
-                response.Text,
-                response.ToolOutput,
-                [ "llm.auth", "cli"
-                  "llm.model", model
-                  "llm.provider", provider
-                  "llm.last_node", node.Id ])
+                let metadata =
+                    [ "llm.auth", "cli"
+                      "llm.model", model
+                      "llm.provider", provider
+                      "llm.last_node", node.Id ]
+
+                let clearedUsage = llmUsageKeys |> List.map (fun key -> key, "")
+                response.Text, response.ToolOutput, metadata @ clearedUsage)
 
     /// Codergen handler: LLM task execution
     type CodergenHandler(?backend: ICodergenBackend, ?nativeExecution: NativeExecution) =
@@ -1612,7 +1638,8 @@ type HandlerRegistry() =
             ?backend: ICodergenBackend,
             ?llmClient: Client,
             ?acpPermissionStrategy: AcpRuntime.PermissionStrategy,
-            ?nativeAutoApprove: bool
+            ?nativeAutoApprove: bool,
+            ?useNativeProvider: string -> bool
         ) =
         let registry = HandlerRegistry()
         let interviewer = defaultArg interviewer (AutoApproveInterviewer() :> IInterviewer)
@@ -1624,17 +1651,27 @@ type HandlerRegistry() =
         registry.Register("start", Handlers.StartHandler())
         registry.Register("exit", Handlers.ExitHandler())
 
+        let withNative (api: IHandler) (mode: Handlers.NativeExecution) : IHandler =
+            let native = Handlers.CodergenHandler(nativeExecution = mode)
+
+            match useNativeProvider with
+            | Some choose -> Handlers.routeProvider choose api native
+            | None -> native
+
+        let apiCodergen = Handlers.CodergenHandler(?backend = backend)
+
         let codergen: IHandler =
             match nativeAutoApprove with
-            | Some _ -> Handlers.CodergenHandler(nativeExecution = Handlers.Generate)
-            | None -> Handlers.CodergenHandler(?backend = backend)
+            | Some _ -> withNative apiCodergen Handlers.Generate
+            | None -> apiCodergen
 
         registry.Register("codergen", codergen)
 
+        let apiCoding = Handlers.CodingAgentHandler(llmClient)
+
         match nativeAutoApprove with
-        | Some autoApprove ->
-            registry.Register("coding_agent", Handlers.CodergenHandler(nativeExecution = Handlers.Code autoApprove))
-        | None -> registry.Register("coding_agent", Handlers.CodingAgentHandler(llmClient))
+        | Some autoApprove -> registry.Register("coding_agent", withNative apiCoding (Handlers.Code autoApprove))
+        | None -> registry.Register("coding_agent", apiCoding)
 
         registry.Register("wait.human", Handlers.WaitForHumanHandler(interviewer))
         registry.Register("conditional", Handlers.ConditionalHandler())

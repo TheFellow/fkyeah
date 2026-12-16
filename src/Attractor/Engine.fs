@@ -1551,6 +1551,7 @@ module Engine =
         let mutable running = true
         let mutable nodeIndex = completedNodes.Count
         let mutable resumeDegradePending = true
+        let mutable retryRecordedStage = false
 
         let resolveNextEdges (node: Node) (outcome: Outcome) =
             if outcome.Status = StageStatus.Fail then
@@ -1580,6 +1581,11 @@ module Engine =
 
         let executeResumeNode (incomingEdge: Edge option) (node: Node) (checkpointNodeId: string option) =
             let fidelity = FidelityResolution.resolve incomingEdge node graph
+            let handlerType = ShapeMapping.resolveHandlerType node
+
+            let useResumeSummary =
+                resumeDegradePending
+                && (handlerType = "codergen" || handlerType = "coding_agent")
 
             let nodeWithFidelity =
                 { node with
@@ -1588,7 +1594,7 @@ module Engine =
                         |> Map.add "__resolved_fidelity" (AttrValue.String((fidelity: FidelityMode).ToString())) }
 
             let handlerContext =
-                if resumeDegradePending then
+                if useResumeSummary then
                     context.Set("resume.degraded_fidelity", "summary:high")
                     context.Set("resume.degraded_node", node.Id)
                     context.Project(FidelityMode.SummaryHigh)
@@ -1607,7 +1613,6 @@ module Engine =
             let rawOutcome =
                 executeWithRetry handler nodeForHandler handlerContext graph logsRoot retryPolicy emitter nodeIndex
 
-            let handlerType = ShapeMapping.resolveHandlerType node
             let statusPath = Path.Combine(logsRoot, node.Id, "status.json")
 
             let outcome =
@@ -1660,8 +1665,9 @@ module Engine =
 
             saveCheckpoint logsRoot cp
 
-            if resumeDegradePending then
-                resumeDegradePending <- false
+            resumeDegradePending <- false
+
+            if useResumeSummary then
                 context.Set("resume.degraded_fidelity", "restored")
 
             outcome
@@ -1683,7 +1689,7 @@ module Engine =
 
                 let node = currentNode
 
-                if completedNodes.Contains(node.Id) then
+                if completedNodes.Contains(node.Id) && not retryRecordedStage then
                     let recordedOutcome =
                         match nodeOutcomes.TryGetValue(node.Id) with
                         | true, value -> value
@@ -1713,8 +1719,11 @@ module Engine =
                                     running <- false
                             | None -> running <- false
                     elif nextEdges.IsEmpty then
-                        lastOutcome <- recordedOutcome
-                        running <- false
+                        if recordedOutcome.Status = StageStatus.Fail then
+                            retryRecordedStage <- true
+                        else
+                            lastOutcome <- recordedOutcome
+                            running <- false
                     else
                         let edge = nextEdges.Head
 
@@ -1741,6 +1750,7 @@ module Engine =
                     else
                         running <- false
                 else
+                    retryRecordedStage <- false
                     let outcome = executeResumeNode None node None
                     lastOutcome <- outcome
 
@@ -1768,9 +1778,6 @@ module Engine =
                                     running <- false
                             | None -> running <- false
                     elif nextEdges.IsEmpty then
-                        if outcome.Status = StageStatus.Fail then
-                            lastOutcome <- Outcome.Fail($"Stage '{node.Id}' failed with no outgoing fail edge")
-
                         running <- false
                     else
                         let edge = nextEdges.Head
