@@ -160,6 +160,24 @@ let private assertNativeProvider (root: string) (node: string) (provider: string
     Assert.Equal(model, context.GetProperty("llm.model").GetString())
 
 [<Fact>]
+let ``Status reports available authentication without running a stage or printing key values`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let exitCode, output =
+                runCli root codexPipeline [ "--status" ] [ "ANTHROPIC_API_KEY", "fixture-key-must-not-leak" ]
+
+            Assert.True((exitCode = 0), output)
+            Assert.Contains("OpenAI: CLI sign-in", output)
+            Assert.Contains("Anthropic: API key", output)
+            Assert.Contains("API key (ANTHROPIC_API_KEY): configured", output)
+            Assert.Contains("Unset credential or endpoint overrides for claude (ANTHROPIC_API_KEY)", output)
+            Assert.Contains("Gemini: Unavailable", output)
+            Assert.DoesNotContain("fixture-key-must-not-leak", output)
+            Assert.False(Directory.Exists(Path.Combine(root, "logs")))
+            Assert.Empty(Directory.GetFiles(root, "codex.called", SearchOption.AllDirectories))
+            Assert.Empty(Directory.GetFiles(root, "created.txt", SearchOption.AllDirectories)))
+
+[<Fact>]
 let ``Native sign in routes stylesheet models and preserves text and coding artifacts`` () =
     if not (OperatingSystem.IsWindows()) then
         withFixture (fun root ->

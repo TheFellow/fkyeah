@@ -308,42 +308,61 @@ module NativeProviderRunner =
           "CLAUDE_CODE_USE_MANTLE"
           "CLAUDE_CODE_SIMPLE" ]
 
-    let run (request: Request) : Result<Response, string> =
-        let provider =
-            match request.Provider with
-            | "openai" -> Some("codex", codexOverrides, codexArguments, codexResponse)
-            | "anthropic" -> Some("claude", claudeOverrides, claudeArguments, claudeResponse)
-            | _ -> None
-
+    let private providerSettings provider =
         match provider with
+        | "openai" -> Some("codex", codexOverrides, codexArguments, codexResponse)
+        | "anthropic" -> Some("claude", claudeOverrides, claudeArguments, claudeResponse)
+        | _ -> None
+
+    let supportsProvider provider =
+        providerSettings provider |> Option.isSome
+
+    let private checkSignIn binary overrides token =
+        let overridden =
+            overrides
+            |> List.filter (Environment.GetEnvironmentVariable >> String.IsNullOrEmpty >> not)
+
+        if overridden.IsEmpty then
+            checkAuthentication binary token
+        else
+            let names = String.concat ", " overridden
+            Error $"Unset credential or endpoint overrides for {binary} ({names})."
+
+    let signInStatus provider =
+        providerSettings provider
+        |> Option.map (fun (binary, overrides, _, _) ->
+            use deadline =
+                CancellationTokenSource.CreateLinkedTokenSource(UnifiedLlm.HttpCancellation.token ())
+
+            deadline.CancelAfter(TimeSpan.FromSeconds(5.0))
+
+            try
+                checkSignIn binary overrides deadline.Token
+            with :? OperationCanceledException ->
+                Error $"{binary} sign-in check timed out or was cancelled.")
+
+    let run (request: Request) : Result<Response, string> =
+        match providerSettings request.Provider with
         | None -> Error $"Provider {request.Provider} has no signed-in CLI runner"
         | Some(binary, overrides, arguments, parse) ->
-            let overridden =
-                overrides
-                |> List.filter (Environment.GetEnvironmentVariable >> String.IsNullOrEmpty >> not)
+            let outerToken = UnifiedLlm.HttpCancellation.token ()
+            use deadline = CancellationTokenSource.CreateLinkedTokenSource(outerToken)
+            deadline.CancelAfter(request.Timeout)
 
-            if not overridden.IsEmpty then
-                let names = String.concat ", " overridden
-                Error $"Unset credential or endpoint overrides for {binary} ({names})."
-            else
-                let outerToken = UnifiedLlm.HttpCancellation.token ()
-                use deadline = CancellationTokenSource.CreateLinkedTokenSource(outerToken)
-                deadline.CancelAfter(request.Timeout)
+            try
+                checkSignIn binary overrides deadline.Token
+                |> Result.bind (fun () ->
+                    let prompt =
+                        if not request.AllowWrites && binary = "codex" then
+                            "Answer the following task with text only. Do not invoke tools.\n\n"
+                            + request.Prompt
+                        else
+                            request.Prompt
 
-                try
-                    checkAuthentication binary deadline.Token
-                    |> Result.bind (fun () ->
-                        let prompt =
-                            if not request.AllowWrites && binary = "codex" then
-                                "Answer the following task with text only. Do not invoke tools.\n\n"
-                                + request.Prompt
-                            else
-                                request.Prompt
-
-                        execute binary request.WorkingDirectory (arguments request) prompt deadline.Token)
-                    |> Result.bind (parse request.Model)
-                with :? OperationCanceledException ->
-                    if outerToken.IsCancellationRequested then
-                        Error $"{binary} request was cancelled."
-                    else
-                        Error $"{binary} request timed out."
+                    execute binary request.WorkingDirectory (arguments request) prompt deadline.Token)
+                |> Result.bind (parse request.Model)
+            with :? OperationCanceledException ->
+                if outerToken.IsCancellationRequested then
+                    Error $"{binary} request was cancelled."
+                else
+                    Error $"{binary} request timed out."
