@@ -1,3 +1,5 @@
+// These tests clear the process-wide registry used by IntegrationTests.
+[<Xunit.Collection("Circuit breaker registry")>]
 module UnifiedLlm.CircuitBreakerTests
 
 open System
