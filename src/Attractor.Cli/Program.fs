@@ -18,6 +18,7 @@ let mutable sharedCostLedger: CostLedger option = None
 let mutable sharedObservabilitySink = ObservabilitySink.none
 
 type ProviderAuth =
+    | Auto
     | Api
     | Cli
 
@@ -292,7 +293,7 @@ Options:
   --resume <dir>     Resume from checkpoint in the given logs directory
   --auto-approve     Auto-approve all human gates (no interactive prompts)
   --simulate         Run with simulated LLM responses (no API keys needed)
-  --provider-auth    api (default) or cli (use the installed Codex and Claude Code sign-ins)
+  --provider-auth    auto (default), api (require API keys), or cli (require provider sign-in)
   --cache            Enable persisted LLM response caching
   --cache-dir <dir>  Cache directory override (default: ./.fkyeah-cache)
   --trace <path>     Write structured observability JSON Lines
@@ -308,7 +309,7 @@ Environment:
   GEMINI_API_KEY     Enables live Gemini LLM calls (gemini-* models)
   OPENROUTER_API_KEY Enables live OpenRouter calls (provider=openrouter)
 
-Sign in with `codex login` and `claude auth login` to use --provider-auth cli.
+Without a provider API key, auto uses the account signed in via `codex login` or `claude auth login`.
 Signed-in coding stages require --auto-approve."""
 
 let printSchema () =
@@ -628,7 +629,7 @@ let parseArgs (args: string array) =
     let mutable showModels = false
     let mutable showVersion = false
     let mutable simulate = false
-    let mutable providerAuth = Ok Api
+    let mutable providerAuth = Ok Auto
     let mutable quiet = false
     let mutable explicitVerbose = false
     let mutable trace = None
@@ -655,9 +656,10 @@ let parseArgs (args: string array) =
 
             providerAuth <-
                 match mode with
+                | "auto" -> Ok Auto
                 | "api" -> Ok Api
                 | "cli" -> Ok Cli
-                | _ -> Result.Error "--provider-auth requires api or cli."
+                | _ -> Result.Error "--provider-auth requires auto, api, or cli."
 
             if i + 1 < args.Length then
                 i <- i + 1
@@ -848,13 +850,25 @@ let makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAut
             llmClient.RegisterAdapter(UnifiedLlm.OpenRouterAdapter(openRouterKey))
 
         let backend = LlmBackend(llmClient) :> ICodergenBackend
-        eprintfn "  Using live LLM backend"
+
+        let nativeAutoApprove = if providerAuth = Auto then Some autoApprove else None
+
+        let useNativeProvider (provider: string) =
+            (provider = "openai" || provider = "anthropic")
+            && not (llmClient.IsProviderRegistered(provider))
+
+        if providerAuth = Auto then
+            eprintfn "  Detecting authentication per provider"
+        else
+            eprintfn "  Using API-key authentication"
 
         HandlerRegistry.CreateDefault(
             interviewer = interviewer,
             backend = backend,
             llmClient = llmClient,
-            acpPermissionStrategy = acpPermissionStrategy
+            acpPermissionStrategy = acpPermissionStrategy,
+            ?nativeAutoApprove = nativeAutoApprove,
+            useNativeProvider = useNativeProvider
         )
 
 let run (source: string) (logsRoot: string) (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) =

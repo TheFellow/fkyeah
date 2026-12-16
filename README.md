@@ -22,12 +22,14 @@ Install the provider CLI on the machine running fkyeah. The signed-in conformanc
 ```bash
 codex login                         # ChatGPT account
 claude auth login                   # Claude account
-attractor my-pipeline.dot --provider-auth cli
+attractor my-pipeline.dot
 ```
 
-Sign into each provider your pipeline uses. For example, choose `llm_model="gpt-6-astra"` for Codex or `llm_model="claude-sonnet-5-5"` for Claude Code. A single pipeline can use both providers. Use the same `--provider-auth cli` flag when resuming. For the local HTTP server, start `attractor serve --provider-auth cli` and submit runs with `"simulate": false`.
+fkyeah checks credentials for each stage's provider. An API key for that provider takes precedence. With no key, OpenAI and Anthropic use their local CLI sign-ins. A single pipeline can use both providers. For example, choose `llm_model="gpt-6-astra"` for Codex or `llm_model="claude-sonnet-5-5"` for Claude Code. Resume uses the same detection. For the local HTTP server, start `attractor serve` and submit runs with `"simulate": false`.
 
-The provider CLI keeps its own account session. Clear API-key or custom endpoint overrides for the signed-in provider. Generation stages request text with read-only permissions. Coding stages require `--auto-approve` and use the provider's workspace sandbox in the resolved `cwd`. Set `timeout` to bound the entire stage. The provider runs its own tool loop, so fkyeah rejects explicit tool hooks, turn limits, reusable thread IDs, per-command timeouts, max tokens, and reasoning effort in this mode. Subscription usage stays with the provider. HTTP adapter caching and trace output are available in API mode.
+Use `--provider-auth cli` to require a signed-in session or `--provider-auth api` to require API keys throughout the run.
+
+The provider CLI keeps its own account session. For CLI sign-in, clear any conflicting credential or custom endpoint overrides. Generation stages request text with read-only permissions. Coding stages require `--auto-approve` and use the provider's workspace sandbox in the resolved `cwd`. Set `timeout` to bound the entire stage. The provider runs its own tool loop, so fkyeah rejects explicit tool hooks, turn limits, reusable thread IDs, per-command timeouts, max tokens, and reasoning effort for those stages. Subscription usage stays with the provider. Caching and trace output apply to stages that use the HTTP adapters.
 
 See [signed-in conformance](conformance/README.md#codex-and-claude-code-sign-in) for the key-free acceptance run.
 
