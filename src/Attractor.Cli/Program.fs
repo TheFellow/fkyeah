@@ -286,6 +286,7 @@ Usage:
   attractor schema                    Print the DOT schema reference
   attractor example                   Print an example pipeline
   attractor models                    List known models and aliases for llm_model=
+  attractor --status                  Show provider authentication status
 
 Options:
   --logs <dir>       Output directory (default: ./.ai/attractor-logs/<timestamp>)
@@ -294,6 +295,7 @@ Options:
   --auto-approve     Auto-approve all human gates (no interactive prompts)
   --simulate         Run with simulated LLM responses (no API keys needed)
   --provider-auth    auto (default), api (require API keys), or cli (require provider sign-in)
+  --status           Show available credentials and the selected method for each provider
   --cache            Enable persisted LLM response caching
   --cache-dir <dir>  Cache directory override (default: ./.fkyeah-cache)
   --trace <path>     Write structured observability JSON Lines
@@ -628,6 +630,7 @@ let parseArgs (args: string array) =
     let mutable showExample = false
     let mutable showModels = false
     let mutable showVersion = false
+    let mutable showStatus = false
     let mutable simulate = false
     let mutable providerAuth = Ok Auto
     let mutable quiet = false
@@ -675,6 +678,7 @@ let parseArgs (args: string array) =
             cache <- true
             i <- i + 1
         | "--version" -> showVersion <- true
+        | "--status" -> showStatus <- true
         | "serve" ->
             if servePort.IsNone then
                 servePort <- Some 8080
@@ -710,6 +714,7 @@ let parseArgs (args: string array) =
      showExample,
      showModels,
      showVersion,
+     showStatus,
      simulate,
      providerAuth,
      quiet,
@@ -801,6 +806,41 @@ let private configureClientMiddleware (client: UnifiedLlm.Client) =
 
     client.AddMiddlewareFn(Middleware.observability sink (Some ledger))
 
+let private apiProviders: (string * string * string * (string -> IProviderAdapter)) list =
+    [ "anthropic", "Anthropic", "ANTHROPIC_API_KEY", fun key -> AnthropicAdapter(key)
+      "openai", "OpenAI", "OPENAI_API_KEY", fun key -> OpenAIAdapter(key)
+      "gemini", "Gemini", "GEMINI_API_KEY", fun key -> GeminiAdapter(key)
+      "openrouter", "OpenRouter", "OPENROUTER_API_KEY", fun key -> OpenRouterAdapter(key) ]
+
+let private printAuthStatus (mode: ProviderAuth) (simulate: bool) =
+    printfn "Provider authentication"
+
+    for provider, label, variable, _ in apiProviders do
+        let hasKey =
+            Environment.GetEnvironmentVariable(variable) |> String.IsNullOrEmpty |> not
+
+        let signIn = NativeProviderRunner.signInStatus provider
+
+        let selected =
+            if simulate then "Simulation"
+            elif mode <> Cli && hasKey then "API key"
+            elif mode <> Api && signIn = Some(Ok()) then "CLI sign-in"
+            else "Unavailable"
+
+        let keyStatus = if hasKey then "configured" else "missing"
+
+        let cliStatus =
+            match signIn with
+            | Some(Ok()) -> "signed in"
+            | Some(Result.Error reason) -> reason
+            | None -> "unsupported"
+
+        printfn "  %s: %s" label selected
+        printfn "    API key (%s): %s" variable keyStatus
+        printfn "    CLI sign-in: %s" cliStatus
+
+    printfn "API keys are checked for presence. Model access has not been tested."
+
 let makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) : HandlerRegistry =
     let interviewer: IInterviewer =
         if autoApprove then
@@ -826,35 +866,22 @@ let makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAut
             nativeAutoApprove = autoApprove
         )
     else
-        let anthropicKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
-        let openaiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY")
-        let geminiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY")
-        let openRouterKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")
         let llmClient = UnifiedLlm.Client()
         configureClientMiddleware llmClient
 
-        if not (String.IsNullOrEmpty(anthropicKey)) then
-            eprintfn "  Registered Anthropic adapter (ANTHROPIC_API_KEY)"
-            llmClient.RegisterAdapter(UnifiedLlm.AnthropicAdapter(anthropicKey))
+        for _, label, variable, createAdapter in apiProviders do
+            let key = Environment.GetEnvironmentVariable(variable)
 
-        if not (String.IsNullOrEmpty(openaiKey)) then
-            eprintfn "  Registered OpenAI adapter (OPENAI_API_KEY)"
-            llmClient.RegisterAdapter(UnifiedLlm.OpenAIAdapter(openaiKey))
-
-        if not (String.IsNullOrEmpty(geminiKey)) then
-            eprintfn "  Registered Gemini adapter (GEMINI_API_KEY)"
-            llmClient.RegisterAdapter(UnifiedLlm.GeminiAdapter(geminiKey))
-
-        if not (String.IsNullOrEmpty(openRouterKey)) then
-            eprintfn "  Registered OpenRouter adapter (OPENROUTER_API_KEY)"
-            llmClient.RegisterAdapter(UnifiedLlm.OpenRouterAdapter(openRouterKey))
+            if not (String.IsNullOrEmpty(key)) then
+                eprintfn "  Registered %s adapter (%s)" label variable
+                llmClient.RegisterAdapter(createAdapter key)
 
         let backend = LlmBackend(llmClient) :> ICodergenBackend
 
         let nativeAutoApprove = if providerAuth = Auto then Some autoApprove else None
 
         let useNativeProvider (provider: string) =
-            (provider = "openai" || provider = "anthropic")
+            NativeProviderRunner.supportsProvider provider
             && not (llmClient.IsProviderRegistered(provider))
 
         if providerAuth = Auto then
@@ -1385,6 +1412,7 @@ let main args =
              showExample,
              showModels,
              showVersion,
+             showStatus,
              simulate,
              providerAuth,
              quiet,
@@ -1427,6 +1455,9 @@ let main args =
             ExitSuccess
         | Ok _ when showVersion ->
             printfn "%s" cliVersion
+            ExitSuccess
+        | Ok mode when showStatus ->
+            printAuthStatus mode simulate
             ExitSuccess
         | Ok mode when servePort.IsSome -> serve servePort.Value mode
         | Ok _ when showHelp || (dotFile.IsNone && resumeDir.IsNone) ->

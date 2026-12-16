@@ -29,6 +29,8 @@ fkyeah checks credentials for each stage's provider. An API key for that provide
 
 Use `--provider-auth cli` to require a signed-in session or `--provider-auth api` to require API keys throughout the run.
 
+Run `attractor --status` to see the configured API key variables, local CLI sign-ins, and the method selected for each provider. It checks key presence and local sign-in status without a model request.
+
 The provider CLI keeps its own account session. For CLI sign-in, clear any conflicting credential or custom endpoint overrides. Generation stages request text with read-only permissions. Coding stages require `--auto-approve` and use the provider's workspace sandbox in the resolved `cwd`. Set `timeout` to bound the entire stage. The provider runs its own tool loop, so fkyeah rejects explicit tool hooks, turn limits, reusable thread IDs, per-command timeouts, max tokens, and reasoning effort for those stages. Subscription usage stays with the provider. Caching and trace output apply to stages that use the HTTP adapters.
 
 See [signed-in conformance](conformance/README.md#codex-and-claude-code-sign-in) for the key-free acceptance run.
