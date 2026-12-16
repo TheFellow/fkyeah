@@ -53,11 +53,12 @@ module ModelCatalogSprint007 =
     [<Fact>]
     let ``findModels and resolveModel return expected catalog entries`` () =
         let allModels = ModelCatalog.findModels CapabilityRequirement.none
-        Assert.Equal(31, allModels.Length)
+        Assert.Equal(32, allModels.Length)
 
         let alias = ModelCatalog.resolveModel "claude-opus"
         let sonnetAlias = ModelCatalog.resolveModel "claude-sonnet"
         let sonnetLatest = ModelCatalog.resolveModel "sonnet-latest"
+        let sonnet55 = ModelCatalog.resolveModel "sonnet-5-5"
         let latestOpenAI = ModelCatalog.resolveModel "gpt-latest"
         let exact = ModelCatalog.resolveModel "claude-opus-4-6"
         let missing = ModelCatalog.resolveModel "unknown-model-xyz"
@@ -65,6 +66,7 @@ module ModelCatalogSprint007 =
         Assert.Equal(Some "claude-opus-4-8", alias |> Option.map (fun model -> model.Id))
         Assert.Equal(Some "claude-sonnet-5", sonnetAlias |> Option.map (fun model -> model.Id))
         Assert.Equal(Some "claude-sonnet-5", sonnetLatest |> Option.map (fun model -> model.Id))
+        Assert.Equal(Some "claude-sonnet-5-5", sonnet55 |> Option.map (fun model -> model.Id))
         Assert.Equal(Some "gpt-6-astra", latestOpenAI |> Option.map (fun model -> model.Id))
         Assert.Equal(Some "claude-opus-4-6", exact |> Option.map (fun model -> model.Id))
         Assert.Equal(None, missing)
