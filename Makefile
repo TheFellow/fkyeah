@@ -47,8 +47,9 @@ publish:
 	@echo "Published to $(PUBLISH_DIR)/Attractor.Cli"
 
 install: publish
-	cp $(PUBLISH_DIR)/Attractor.Cli $(INSTALL_DIR)/attractor
-	codesign -f -s - $(INSTALL_DIR)/attractor
+	mkdir -p "$(INSTALL_DIR)"
+	cp "$(PUBLISH_DIR)/Attractor.Cli" "$(INSTALL_DIR)/attractor"
+	codesign -f -s - "$(INSTALL_DIR)/attractor"
 	@echo "Installed attractor to $(INSTALL_DIR)/attractor"
 
 conformance: install
