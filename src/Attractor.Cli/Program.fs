@@ -17,6 +17,10 @@ let mutable cacheDirectory: string option = None
 let mutable sharedCostLedger: CostLedger option = None
 let mutable sharedObservabilitySink = ObservabilitySink.none
 
+type ProviderAuth =
+    | Api
+    | Cli
+
 [<Literal>]
 let ExitSuccess = 0
 
@@ -186,6 +190,12 @@ type LlmBackend(llmClient: Client) =
             | :? ValidationError as ex ->
                 eprintfn "        LLM validation error: %s" ex.Message
                 Result.Error(Outcome.Fail($"Validation failed: {ex.Message}"))
+            | :? ConfigurationError as ex ->
+                Result.Error(
+                    Outcome.Fail(
+                        $"{ex.Message}. Configure the provider API key or use --provider-auth cli for Codex or Claude Code."
+                    )
+                )
             | ex ->
                 eprintfn "        LLM error: %s" ex.Message
                 Result.Error(Outcome.Retry($"LLM call failed: {ex.Message}"))
@@ -282,6 +292,7 @@ Options:
   --resume <dir>     Resume from checkpoint in the given logs directory
   --auto-approve     Auto-approve all human gates (no interactive prompts)
   --simulate         Run with simulated LLM responses (no API keys needed)
+  --provider-auth    api (default) or cli (use the installed Codex and Claude Code sign-ins)
   --cache            Enable persisted LLM response caching
   --cache-dir <dir>  Cache directory override (default: ./.fkyeah-cache)
   --trace <path>     Write structured observability JSON Lines
@@ -297,7 +308,8 @@ Environment:
   GEMINI_API_KEY     Enables live Gemini LLM calls (gemini-* models)
   OPENROUTER_API_KEY Enables live OpenRouter calls (provider=openrouter)
 
-LLM codergen nodes require at least one API key unless --simulate is passed."""
+Sign in with `codex login` and `claude auth login` to use --provider-auth cli.
+Signed-in coding stages require --auto-approve."""
 
 let printSchema () =
     printfn
@@ -616,6 +628,7 @@ let parseArgs (args: string array) =
     let mutable showModels = false
     let mutable showVersion = false
     let mutable simulate = false
+    let mutable providerAuth = Ok Api
     let mutable quiet = false
     let mutable explicitVerbose = false
     let mutable trace = None
@@ -637,6 +650,17 @@ let parseArgs (args: string array) =
             i <- i + 1
         | "--auto-approve" -> autoApprove <- true
         | "--simulate" -> simulate <- true
+        | "--provider-auth" ->
+            let mode = if i + 1 < args.Length then args[i + 1] else ""
+
+            providerAuth <-
+                match mode with
+                | "api" -> Ok Api
+                | "cli" -> Ok Cli
+                | _ -> Result.Error "--provider-auth requires api or cli."
+
+            if i + 1 < args.Length then
+                i <- i + 1
         | "--quiet"
         | "-q" -> quiet <- true
         | "--verbose" -> explicitVerbose <- true
@@ -685,6 +709,7 @@ let parseArgs (args: string array) =
      showModels,
      showVersion,
      simulate,
+     providerAuth,
      quiet,
      explicitVerbose,
      trace,
@@ -774,7 +799,7 @@ let private configureClientMiddleware (client: UnifiedLlm.Client) =
 
     client.AddMiddlewareFn(Middleware.observability sink (Some ledger))
 
-let makeRegistry (autoApprove: bool) (simulate: bool) : Result<HandlerRegistry, int> =
+let makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) : HandlerRegistry =
     let interviewer: IInterviewer =
         if autoApprove then
             AutoApproveInterviewer() :> IInterviewer
@@ -787,103 +812,100 @@ let makeRegistry (autoApprove: bool) (simulate: bool) : Result<HandlerRegistry, 
         else
             AcpRuntime.PermissionStrategy.DenyAll
 
-    let anthropicKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
-    let openaiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY")
-    let geminiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY")
-    let openRouterKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")
-    let hasAnthropic = not (String.IsNullOrEmpty(anthropicKey))
-    let hasOpenai = not (String.IsNullOrEmpty(openaiKey))
-    let hasGemini = not (String.IsNullOrEmpty(geminiKey))
-    let hasOpenRouter = not (String.IsNullOrEmpty(openRouterKey))
-
     if simulate then
         eprintfn "  Simulation mode (--simulate)"
-        Ok(HandlerRegistry.CreateDefault(interviewer = interviewer, acpPermissionStrategy = acpPermissionStrategy))
-    elif hasAnthropic || hasOpenai || hasGemini || hasOpenRouter then
+        HandlerRegistry.CreateDefault(interviewer = interviewer, acpPermissionStrategy = acpPermissionStrategy)
+    elif providerAuth = Cli then
+        eprintfn "  Using provider CLI sign-in"
+
+        HandlerRegistry.CreateDefault(
+            interviewer = interviewer,
+            acpPermissionStrategy = acpPermissionStrategy,
+            nativeAutoApprove = autoApprove
+        )
+    else
+        let anthropicKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
+        let openaiKey = Environment.GetEnvironmentVariable("OPENAI_API_KEY")
+        let geminiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY")
+        let openRouterKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")
         let llmClient = UnifiedLlm.Client()
         configureClientMiddleware llmClient
 
-        if hasAnthropic then
+        if not (String.IsNullOrEmpty(anthropicKey)) then
             eprintfn "  Registered Anthropic adapter (ANTHROPIC_API_KEY)"
             llmClient.RegisterAdapter(UnifiedLlm.AnthropicAdapter(anthropicKey))
 
-        if hasOpenai then
+        if not (String.IsNullOrEmpty(openaiKey)) then
             eprintfn "  Registered OpenAI adapter (OPENAI_API_KEY)"
             llmClient.RegisterAdapter(UnifiedLlm.OpenAIAdapter(openaiKey))
 
-        if hasGemini then
+        if not (String.IsNullOrEmpty(geminiKey)) then
             eprintfn "  Registered Gemini adapter (GEMINI_API_KEY)"
             llmClient.RegisterAdapter(UnifiedLlm.GeminiAdapter(geminiKey))
 
-        if hasOpenRouter then
+        if not (String.IsNullOrEmpty(openRouterKey)) then
             eprintfn "  Registered OpenRouter adapter (OPENROUTER_API_KEY)"
             llmClient.RegisterAdapter(UnifiedLlm.OpenRouterAdapter(openRouterKey))
 
         let backend = LlmBackend(llmClient) :> ICodergenBackend
         eprintfn "  Using live LLM backend"
 
-        Ok(
-            HandlerRegistry.CreateDefault(
-                interviewer = interviewer,
-                backend = backend,
-                llmClient = llmClient,
-                acpPermissionStrategy = acpPermissionStrategy
-            )
+        HandlerRegistry.CreateDefault(
+            interviewer = interviewer,
+            backend = backend,
+            llmClient = llmClient,
+            acpPermissionStrategy = acpPermissionStrategy
         )
-    else
-        eprintfn
-            "Error: No API keys found. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY — or pass --simulate."
 
-        eprintfn ""
-        eprintfn "  attractor <file.dot> --simulate          # run with mock LLM responses"
-        eprintfn "  export ANTHROPIC_API_KEY=sk-...           # or set an API key for live calls"
-        Result.Error ExitConfigError
+let run (source: string) (logsRoot: string) (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) =
+    let registry = makeRegistry autoApprove simulate providerAuth
 
-let run (source: string) (logsRoot: string) (autoApprove: bool) (simulate: bool) =
-    match makeRegistry autoApprove simulate with
-    | Result.Error code -> code
-    | Ok registry ->
+    let emitter = EventEmitter()
+    emitter.AddObserver(ConsoleEventObserver())
 
-        let emitter = EventEmitter()
-        emitter.AddObserver(ConsoleEventObserver())
+    if verbose then
+        let graph = Pipeline.parseOrRaise source
+        eprintfn "  Pipeline: %s | Goal: %s" graph.Name graph.Goal
+        eprintfn "  Nodes: %d | Edges: %d | Logs: %s" graph.Nodes.Count graph.Edges.Length logsRoot
 
-        if verbose then
-            let graph = Pipeline.parseOrRaise source
-            eprintfn "  Pipeline: %s | Goal: %s" graph.Name graph.Goal
-            eprintfn "  Nodes: %d | Edges: %d | Logs: %s" graph.Nodes.Count graph.Edges.Length logsRoot
+    let config =
+        { LogsRoot = logsRoot
+          Registry = registry
+          EventEmitter = emitter
+          ExtraTransforms = []
+          InitialContextValues = Map.empty }
 
-        let config =
-            { LogsRoot = logsRoot
-              Registry = registry
-              EventEmitter = emitter
-              ExtraTransforms = []
-              InitialContextValues = Map.empty }
+    let result = Pipeline.runFromSource source config
 
-        let result = Pipeline.runFromSource source config
+    printfn ""
 
-        printfn ""
+    match result.FinalOutcome.Status with
+    | StageStatus.Success ->
+        printfn "Result: SUCCESS"
+        printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
+        sharedCostLedger |> Option.iter (fun ledger -> printfn "%s" (ledger.Summary()))
+        printfn "Logs: %s" logsRoot
+        ExitSuccess
+    | StageStatus.PartialSuccess ->
+        printfn "Result: PARTIAL SUCCESS"
+        printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
+        sharedCostLedger |> Option.iter (fun ledger -> printfn "%s" (ledger.Summary()))
+        printfn "Logs: %s" logsRoot
+        ExitSuccess
+    | _ ->
+        eprintfn "Result: FAILED"
+        eprintfn "Reason: %s" result.FinalOutcome.FailureReason
+        eprintfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
+        eprintfn "Logs: %s" logsRoot
+        ExitPipelineFailure
 
-        match result.FinalOutcome.Status with
-        | StageStatus.Success ->
-            printfn "Result: SUCCESS"
-            printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
-            sharedCostLedger |> Option.iter (fun ledger -> printfn "%s" (ledger.Summary()))
-            printfn "Logs: %s" logsRoot
-            ExitSuccess
-        | StageStatus.PartialSuccess ->
-            printfn "Result: PARTIAL SUCCESS"
-            printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
-            sharedCostLedger |> Option.iter (fun ledger -> printfn "%s" (ledger.Summary()))
-            printfn "Logs: %s" logsRoot
-            ExitSuccess
-        | _ ->
-            eprintfn "Result: FAILED"
-            eprintfn "Reason: %s" result.FinalOutcome.FailureReason
-            eprintfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
-            eprintfn "Logs: %s" logsRoot
-            ExitPipelineFailure
-
-let resume (logsRoot: string) (dotFile: string option) (autoApprove: bool) (simulate: bool) =
+let resume
+    (logsRoot: string)
+    (dotFile: string option)
+    (autoApprove: bool)
+    (simulate: bool)
+    (providerAuth: ProviderAuth)
+    =
     match Engine.loadCheckpoint logsRoot with
     | None ->
         eprintfn "No checkpoint found in %s" logsRoot
@@ -894,41 +916,39 @@ let resume (logsRoot: string) (dotFile: string option) (autoApprove: bool) (simu
             eprintfn "Specify a DOT file when resuming: attractor <file.dot> --resume <logs-dir>"
             ExitConfigError
         | Some f ->
-            match makeRegistry autoApprove simulate with
-            | Result.Error code -> code
-            | Ok registry ->
+            let registry = makeRegistry autoApprove simulate providerAuth
 
-                let source = File.ReadAllText(f)
-                let (graph, _) = Transforms.preparePipeline source None
+            let source = File.ReadAllText(f)
+            let (graph, _) = Transforms.preparePipeline source None
 
-                let emitter = EventEmitter()
-                emitter.AddObserver(ConsoleEventObserver())
+            let emitter = EventEmitter()
+            emitter.AddObserver(ConsoleEventObserver())
 
-                let config =
-                    { LogsRoot = logsRoot
-                      Registry = registry
-                      EventEmitter = emitter
-                      ExtraTransforms = []
-                      InitialContextValues = Map.empty }
+            let config =
+                { LogsRoot = logsRoot
+                  Registry = registry
+                  EventEmitter = emitter
+                  ExtraTransforms = []
+                  InitialContextValues = Map.empty }
 
-                printfn
-                    "Resuming from checkpoint at node '%s' (%d nodes completed)"
-                    checkpoint.CurrentNode
-                    checkpoint.CompletedNodes.Length
+            printfn
+                "Resuming from checkpoint at node '%s' (%d nodes completed)"
+                checkpoint.CurrentNode
+                checkpoint.CompletedNodes.Length
 
-                let result = Engine.resumeFromCheckpoint graph config checkpoint
+            let result = Engine.resumeFromCheckpoint graph config checkpoint
 
-                printfn ""
+            printfn ""
 
-                match result.FinalOutcome.Status with
-                | StageStatus.Success ->
-                    printfn "Result: SUCCESS"
-                    printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
-                    ExitSuccess
-                | _ ->
-                    eprintfn "Result: FAILED"
-                    eprintfn "Reason: %s" result.FinalOutcome.FailureReason
-                    ExitPipelineFailure
+            match result.FinalOutcome.Status with
+            | StageStatus.Success ->
+                printfn "Result: SUCCESS"
+                printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
+                ExitSuccess
+            | _ ->
+                eprintfn "Result: FAILED"
+                eprintfn "Reason: %s" result.FinalOutcome.FailureReason
+                ExitPipelineFailure
 
 type PendingQuestion =
     { Id: string
@@ -994,6 +1014,7 @@ type PipelineRunRecord =
     { Id: string
       LogsRoot: string
       Interviewer: HttpInterviewer
+      Cancellation: CancellationTokenSource
       EventQueue: ConcurrentQueue<string>
       mutable Status: string
       mutable CurrentNode: string
@@ -1095,7 +1116,7 @@ let writeText (resp: HttpListenerResponse) (statusCode: int) (contentType: strin
     resp.OutputStream.Write(bytes, 0, bytes.Length)
     resp.OutputStream.Close()
 
-let serve (port: int) =
+let serve (port: int) (providerAuth: ProviderAuth) =
     let listener = new HttpListener()
     listener.Prefixes.Add($"http://127.0.0.1:{port}/")
     listener.Start()
@@ -1104,59 +1125,72 @@ let serve (port: int) =
     let runs = ConcurrentDictionary<string, PipelineRunRecord>()
 
     let startRun (dot: string) (simulate: bool) (autoApprove: bool) =
-        match makeRegistry autoApprove simulate with
-        | Result.Error code -> Result.Error code
-        | Result.Ok registry ->
-            let id = Guid.NewGuid().ToString("N")
-            let logsRoot = Path.Combine(".ai", "attractor-logs", id)
-            let interviewer = HttpInterviewer()
+        let id = Guid.NewGuid().ToString("N")
+        let logsRoot = Path.Combine(".ai", "attractor-logs", id)
+        let interviewer = HttpInterviewer()
+        let registry = makeRegistry autoApprove simulate providerAuth
 
-            let run =
-                { Id = id
-                  LogsRoot = logsRoot
-                  Interviewer = interviewer
-                  EventQueue = ConcurrentQueue<string>()
-                  Status = "queued"
-                  CurrentNode = ""
-                  FinalStatus = ""
-                  FailureReason = ""
-                  ContextSnapshot = Map.empty }
+        if not autoApprove then
+            registry.Register("wait.human", Handlers.WaitForHumanHandler(interviewer))
 
-            if not (runs.TryAdd(id, run)) then
-                Result.Error ExitConfigError
-            else
-                Task.Run(fun () ->
-                    try
-                        let emitter = EventEmitter()
-                        emitter.AddObserver(ServerEventObserver(run))
+        let run =
+            { Id = id
+              LogsRoot = logsRoot
+              Interviewer = interviewer
+              Cancellation = new CancellationTokenSource()
+              EventQueue = ConcurrentQueue<string>()
+              Status = "queued"
+              CurrentNode = ""
+              FinalStatus = ""
+              FailureReason = ""
+              ContextSnapshot = Map.empty }
 
-                        let config =
-                            { LogsRoot = logsRoot
-                              Registry = registry
-                              EventEmitter = emitter
-                              ExtraTransforms = []
-                              InitialContextValues = Map.empty }
+        if not (runs.TryAdd(id, run)) then
+            run.Cancellation.Dispose()
+            Result.Error ExitConfigError
+        else
+            Task.Run(fun () ->
+                let serverToken = UnifiedLlm.HttpCancellation.token ()
+                use scope = UnifiedLlm.HttpCancellation.scope ()
+                use serverCancellation = serverToken.Register(UnifiedLlm.HttpCancellation.cancel)
 
-                        let result = Pipeline.runFromSource dot config
-                        run.ContextSnapshot <- result.Context.Snapshot()
-                        run.FinalStatus <- result.FinalOutcome.Status.ToString()
+                use runCancellation =
+                    run.Cancellation.Token.Register(UnifiedLlm.HttpCancellation.cancel)
 
-                        if
-                            result.FinalOutcome.Status <> StageStatus.Success
-                            && result.FinalOutcome.Status <> StageStatus.PartialSuccess
-                        then
-                            run.Status <- "failed"
-                            run.FailureReason <- result.FinalOutcome.FailureReason
-                        elif run.Status <> "failed" then
-                            run.Status <- "completed"
-                    with ex ->
+                try
+                    let emitter = EventEmitter()
+                    emitter.AddObserver(ServerEventObserver(run))
+
+                    let config =
+                        { LogsRoot = logsRoot
+                          Registry = registry
+                          EventEmitter = emitter
+                          ExtraTransforms = []
+                          InitialContextValues = Map.empty }
+
+                    let result = Pipeline.runFromSource dot config
+                    run.ContextSnapshot <- result.Context.Snapshot()
+                    run.FinalStatus <- result.FinalOutcome.Status.ToString()
+
+                    if
+                        result.FinalOutcome.Status <> StageStatus.Success
+                        && result.FinalOutcome.Status <> StageStatus.PartialSuccess
+                    then
                         run.Status <- "failed"
-                        run.FailureReason <- ex.Message
+                        run.FailureReason <- result.FinalOutcome.FailureReason
+                    elif run.Status <> "failed" then
+                        run.Status <- "completed"
+                with ex ->
+                    run.Status <- "failed"
+                    run.FailureReason <- ex.Message
 
-                    ())
-                |> ignore
+                if run.Cancellation.IsCancellationRequested || serverToken.IsCancellationRequested then
+                    run.Status <- "cancelled"
 
-                Result.Ok run
+                ())
+            |> ignore
+
+            Result.Ok run
 
     let rec loop () =
         let ctx = listener.GetContext()
@@ -1237,7 +1271,7 @@ let serve (port: int) =
                         else
                             Thread.Sleep(200)
 
-                            if run.Status = "completed" || run.Status = "failed" then
+                            if run.Status = "completed" || run.Status = "failed" || run.Status = "cancelled" then
                                 keepStreaming <- false
 
                     resp.OutputStream.Close()
@@ -1246,7 +1280,7 @@ let serve (port: int) =
             | "POST", [ "pipelines"; id; "cancel" ] ->
                 match runs.TryGetValue(id) with
                 | true, run ->
-                    UnifiedLlm.HttpCancellation.cancel ()
+                    run.Cancellation.Cancel()
                     run.Status <- "cancelled"
                     writeJson resp 202 (box {| id = id; status = "cancelled" |})
                 | false, _ -> writeJson resp 404 (box {| error = "pipeline not found" |})
@@ -1338,6 +1372,7 @@ let main args =
              showModels,
              showVersion,
              simulate,
+             providerAuth,
              quiet,
              explicitVerbose,
              trace,
@@ -1355,28 +1390,38 @@ let main args =
         cacheEnabled <- cache
         cacheDirectory <- cacheDir
 
-        if showSchema then
+        let authMode =
+            providerAuth
+            |> Result.bind (fun mode ->
+                if mode = Cli && (simulate || cache || trace.IsSome) then
+                    Result.Error "--provider-auth cli cannot be combined with --simulate, --cache, or --trace."
+                else
+                    Ok mode)
+
+        match authMode with
+        | Result.Error message ->
+            eprintfn "%s" message
+            ExitConfigError
+        | Ok _ when showSchema ->
             printSchema ()
             ExitSuccess
-        elif showExample then
+        | Ok _ when showExample ->
             printExample ()
             ExitSuccess
-        elif showModels then
+        | Ok _ when showModels ->
             printModels ()
             ExitSuccess
-        elif showVersion then
+        | Ok _ when showVersion ->
             printfn "%s" cliVersion
             ExitSuccess
-        elif servePort.IsSome then
-            serve servePort.Value
-        elif showHelp || (dotFile.IsNone && resumeDir.IsNone) then
+        | Ok mode when servePort.IsSome -> serve servePort.Value mode
+        | Ok _ when showHelp || (dotFile.IsNone && resumeDir.IsNone) ->
             printUsage ()
             if showHelp then ExitSuccess else ExitConfigError
-        else
-
+        | Ok mode ->
             try
                 match resumeDir with
-                | Some dir -> resume dir dotFile autoApprove simulate
+                | Some dir -> resume dir dotFile autoApprove simulate mode
                 | None ->
                     let file = dotFile.Value
 
@@ -1398,7 +1443,7 @@ let main args =
                                         DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss")
                                     ))
 
-                            run source logs autoApprove simulate
+                            run source logs autoApprove simulate mode
             with
             | :? OperationCanceledException ->
                 eprintfn ""

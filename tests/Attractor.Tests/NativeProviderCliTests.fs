@@ -1,0 +1,231 @@
+module NativeProviderCliTests
+
+open System
+open System.Diagnostics
+open System.IO
+open System.Text.Json
+open Xunit
+
+let private codexFixture =
+    """#!/bin/sh
+case "$1 $2" in
+    'login status')
+        if [ "${FK_TEST_CODEX_LOGGED_IN:-true}" != true ]; then
+            printf '%s\n' 'Not logged in' >&2
+            exit 1
+        fi
+        printf '%s\n' 'Logged in using ChatGPT'
+        ;;
+    exec*)
+        case " $* " in
+            *' gpt-6-astra '*) ;;
+            *) exit 61 ;;
+        esac
+        printf '%s\n' ran > codex.called
+        printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"CODEX_RESPONSE"}}'
+        if [ "${FK_TEST_CODEX_TURN_FAILS:-false}" = true ]; then
+            printf '%s\n' '{"type":"turn.failed","error":{"message":"model not found"}}'
+        else
+            printf '%s\n' '{"type":"turn.completed"}'
+        fi
+        ;;
+    *) exit 62 ;;
+esac
+"""
+
+let private claudeFixture =
+    """#!/bin/sh
+case "$1 $2" in
+    'auth status')
+        printf '%s\n' '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}'
+        ;;
+    *)
+        case " $* " in
+            *' claude-sonnet-5-5 '*) ;;
+            *) exit 63 ;;
+        esac
+        printf '%s\n' 'written by Claude' > created.txt
+        printf '%s\n' '{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}'
+        printf '%s\n' '{"type":"user","tool_use_result":{"stdout":"CLAUDE_TOOL","stderr":""}}'
+        printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"CLAUDE_RESPONSE","modelUsage":{"claude-sonnet-5-5":{}}}'
+        ;;
+esac
+"""
+
+let private withFixture (test: string -> unit) =
+    let directory = Directory.CreateTempSubdirectory("fkyeah-native-test-")
+
+    try
+        let bin = directory.CreateSubdirectory("bin")
+
+        for name, script in [ "codex", codexFixture; "claude", claudeFixture ] do
+            let path = Path.Combine(bin.FullName, name)
+            File.WriteAllText(path, script)
+            File.SetUnixFileMode(path, UnixFileMode.UserRead ||| UnixFileMode.UserExecute)
+
+        test directory.FullName
+    finally
+        directory.Delete(true)
+
+let private runCli
+    (root: string)
+    (dot: string)
+    (args: string list)
+    (environment: (string * string) list)
+    : int * string =
+    let source = Path.Combine(root, "pipeline.dot")
+    File.WriteAllText(source, dot)
+
+    let cliAssembly = typeof<Program.LlmBackend>.Assembly.Location
+    let dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH")
+
+    let executable =
+        if String.IsNullOrWhiteSpace(dotnet) then
+            "dotnet"
+        else
+            dotnet
+
+    let start = ProcessStartInfo(executable)
+    start.UseShellExecute <- false
+    start.WorkingDirectory <- root
+    start.RedirectStandardOutput <- true
+    start.RedirectStandardError <- true
+
+    for arg in
+        [ cliAssembly
+          source
+          "--logs"
+          Path.Combine(root, "logs")
+          "--provider-auth"
+          "cli" ]
+        @ args do
+        start.ArgumentList.Add(arg)
+
+    let path = Path.Combine(root, "bin")
+    start.Environment["PATH"] <- path + string Path.PathSeparator + start.Environment["PATH"]
+    start.Environment["HOME"] <- root
+
+    for name in
+        [ "OPENAI_API_KEY"
+          "CODEX_API_KEY"
+          "CODEX_ACCESS_TOKEN"
+          "OPENAI_IDENTITY_TOKEN_FILE"
+          "OPENAI_FEDERATED_CREDENTIAL_ID"
+          "OPENAI_BASE_URL"
+          "OPENAI_API_BASE"
+          "CODEX_BASE_URL"
+          "CHATGPT_BASE_URL"
+          "ANTHROPIC_API_KEY"
+          "ANTHROPIC_AUTH_TOKEN"
+          "ANTHROPIC_BASE_URL"
+          "CLAUDE_CODE_OAUTH_TOKEN"
+          "CLAUDE_CODE_USE_BEDROCK"
+          "CLAUDE_CODE_USE_VERTEX"
+          "CLAUDE_CODE_USE_FOUNDRY"
+          "CLAUDE_CODE_USE_MANTLE" ] do
+        start.Environment.Remove(name) |> ignore
+
+    for name, value in environment do
+        start.Environment[name] <- value
+
+    use cli = Process.Start(start)
+    let stdout = cli.StandardOutput.ReadToEndAsync()
+    let stderr = cli.StandardError.ReadToEndAsync()
+
+    if not (cli.WaitForExit(30_000)) then
+        cli.Kill(true)
+        failwith "The fixture CLI did not exit within 30 seconds."
+
+    cli.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult()
+
+let private codexPipeline =
+    """
+digraph NativeCodex {
+    graph [default_max_retry=0]
+    start [shape=Mdiamond]
+    generate [shape=box, llm_model="gpt-6-astra", prompt="Respond with fixed text"]
+    done [shape=Msquare]
+    start -> generate -> done
+}
+"""
+
+let private stageFile (root: string) (node: string) (file: string) = Path.Combine(root, "logs", node, file)
+
+let private status (root: string) (node: string) (key: string) =
+    let path = stageFile root node "status.json"
+    use document = JsonDocument.Parse(File.ReadAllText(path))
+    document.RootElement.GetProperty(key).GetString()
+
+let private assertNativeProvider (root: string) (node: string) (provider: string) (model: string) =
+    use document =
+        JsonDocument.Parse(File.ReadAllText(stageFile root node "status.json"))
+
+    let context = document.RootElement.GetProperty("context_updates")
+    Assert.Equal("cli", context.GetProperty("llm.auth").GetString())
+    Assert.Equal(provider, context.GetProperty("llm.provider").GetString())
+    Assert.Equal(model, context.GetProperty("llm.model").GetString())
+
+[<Fact>]
+let ``Native sign in routes stylesheet models and preserves text and coding artifacts`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let workspace = Directory.CreateDirectory(Path.Combine(root, "work"))
+
+            let dot =
+                """
+digraph Mixed {
+    graph [default_max_retry=0, model_stylesheet="#generate { llm_model: gpt-6-astra; } #edit { llm_model: claude-sonnet-5-5; }"]
+    start [shape=Mdiamond]
+    generate [shape=box, prompt="Respond with fixed text"]
+    edit [shape=tab, cwd="work", prompt="Create created.txt in the current directory and check its contents"]
+    done [shape=Msquare]
+    start -> generate -> edit -> done
+}
+"""
+
+            let exitCode, output = runCli root dot [ "--auto-approve" ] []
+            Assert.True((exitCode = 0), output)
+            Assert.Equal("success", status root "generate" "outcome")
+            Assert.Equal("success", status root "edit" "outcome")
+            assertNativeProvider root "generate" "openai" "gpt-6-astra"
+            assertNativeProvider root "edit" "anthropic" "claude-sonnet-5-5"
+            Assert.Equal("CODEX_RESPONSE", File.ReadAllText(stageFile root "generate" "response.md").Trim())
+            Assert.Equal("CLAUDE_RESPONSE", File.ReadAllText(stageFile root "edit" "response.md").Trim())
+            Assert.Equal("CLAUDE_TOOL", File.ReadAllText(stageFile root "edit" "tool_output.txt").Trim())
+            Assert.Equal("written by Claude", File.ReadAllText(Path.Combine(workspace.FullName, "created.txt")).Trim()))
+
+[<Fact>]
+let ``A failed native login fails the live stage without calling the model`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let exitCode, output =
+                runCli root codexPipeline [] [ "FK_TEST_CODEX_LOGGED_IN", "false" ]
+
+            Assert.True(exitCode <> 0, output)
+            Assert.Equal("fail", status root "generate" "outcome")
+            Assert.Contains("codex login", status root "generate" "failure_reason", StringComparison.OrdinalIgnoreCase)
+            Assert.False(File.Exists(stageFile root "generate" "response.md"))
+            Assert.Empty(Directory.GetFiles(root, "codex.called", SearchOption.AllDirectories)))
+
+[<Fact>]
+let ``Native sign in rejects API credentials without calling the model`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let exitCode, output =
+                runCli root codexPipeline [] [ "OPENAI_API_KEY", "fixture-key-must-not-leak" ]
+
+            Assert.True(exitCode <> 0, output)
+            Assert.Contains("OPENAI_API_KEY", status root "generate" "failure_reason")
+            Assert.DoesNotContain("fixture-key-must-not-leak", output)
+            Assert.Empty(Directory.GetFiles(root, "codex.called", SearchOption.AllDirectories)))
+
+[<Fact>]
+let ``A native terminal failure overrides previous response text and exit zero`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let exitCode, output =
+                runCli root codexPipeline [] [ "FK_TEST_CODEX_TURN_FAILS", "true" ]
+
+            Assert.True(exitCode <> 0, output)
+            Assert.Equal("fail", status root "generate" "outcome")
+            Assert.False(File.Exists(stageFile root "generate" "response.md")))
