@@ -1,3 +1,4 @@
+[<Xunit.Collection("Circuit breaker registry")>]
 module UnifiedLlm.IntegrationTests
 
 open System
