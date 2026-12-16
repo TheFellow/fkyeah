@@ -122,7 +122,8 @@ let private runCli
           "CLAUDE_CODE_USE_BEDROCK"
           "CLAUDE_CODE_USE_VERTEX"
           "CLAUDE_CODE_USE_FOUNDRY"
-          "CLAUDE_CODE_USE_MANTLE" ] do
+          "CLAUDE_CODE_USE_MANTLE"
+          "CLAUDE_CODE_SIMPLE" ] do
         start.Environment.Remove(name) |> ignore
 
     for name, value in environment do
@@ -229,3 +230,19 @@ let ``A native terminal failure overrides previous response text and exit zero``
             Assert.True(exitCode <> 0, output)
             Assert.Equal("fail", status root "generate" "outcome")
             Assert.False(File.Exists(stageFile root "generate" "response.md")))
+
+[<Fact>]
+let ``Resume preserves a recorded provider failure with no recovery edge`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let exitCode, output =
+                runCli root codexPipeline [] [ "FK_TEST_CODEX_TURN_FAILS", "true" ]
+
+            Assert.True(exitCode <> 0, output)
+
+            let resumeCode, resumeOutput =
+                runCli root codexPipeline [ "--resume"; Path.Combine(root, "logs") ] []
+
+            Assert.True(resumeCode <> 0, resumeOutput)
+            Assert.Contains("model gpt-6-astra is unavailable", resumeOutput)
+            Assert.Equal("fail", status root "generate" "outcome"))

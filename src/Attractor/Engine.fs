@@ -1713,6 +1713,7 @@ module Engine =
                                     running <- false
                             | None -> running <- false
                     elif nextEdges.IsEmpty then
+                        lastOutcome <- recordedOutcome
                         running <- false
                     else
                         let edge = nextEdges.Head
