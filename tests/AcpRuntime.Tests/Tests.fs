@@ -662,6 +662,7 @@ module DefaultDelegateTests =
     [<Fact>]
     let ``terminal wait_for_exit returns timed_out without losing later exit result`` () =
         let root = Helpers.createTempDir ()
+        let exitSignal = Path.Combine(root, "exit-ready")
 
         let delegateImpl =
             DefaultDelegate.createDefaultDelegate root PermissionStrategy.AutoApprove 4096
@@ -670,8 +671,8 @@ module DefaultDelegateTests =
             match
                 delegateImpl.TerminalCreate
                     { Command = "/bin/sh"
-                      Args = [ "-c"; "sleep 1; exit 7" ]
-                      WorkingDirectory = None
+                      Args = [ "-c"; "while [ ! -f exit-ready ]; do sleep 0.02; done; exit 7" ]
+                      WorkingDirectory = Some root
                       Environment = Map.empty }
                 |> Async.RunSynchronously
             with
@@ -680,29 +681,40 @@ module DefaultDelegateTests =
                 Assert.Fail(AcpError.describe error)
                 ""
 
-        let first =
-            delegateImpl.TerminalWaitForExit
-                { TerminalId = terminalId
-                  TimeoutMs = Some 100 }
+        try
+            match
+                delegateImpl.TerminalWaitForExit
+                    { TerminalId = terminalId
+                      TimeoutMs = Some 100 }
+                |> Async.RunSynchronously
+            with
+            | Ok result ->
+                Assert.True(result.TimedOut)
+                Assert.True(result.ExitCode.IsNone)
+            | Error error -> Assert.Fail(AcpError.describe error)
+
+            File.WriteAllText(exitSignal, "")
+
+            match
+                delegateImpl.TerminalWaitForExit
+                    { TerminalId = terminalId
+                      TimeoutMs = Some 5000 }
+                |> Async.RunSynchronously
+            with
+            | Ok result ->
+                Assert.False(result.TimedOut)
+                Assert.Equal(Some 7, result.ExitCode)
+            | Error error -> Assert.Fail(AcpError.describe error)
+        finally
+            delegateImpl.TerminalKill { TerminalId = terminalId }
             |> Async.RunSynchronously
+            |> ignore
 
-        let second =
-            delegateImpl.TerminalWaitForExit
-                { TerminalId = terminalId
-                  TimeoutMs = Some 3000 }
+            delegateImpl.TerminalRelease { TerminalId = terminalId }
             |> Async.RunSynchronously
+            |> ignore
 
-        match first with
-        | Ok result ->
-            Assert.True(result.TimedOut)
-            Assert.True(result.ExitCode.IsNone)
-        | Error error -> Assert.Fail(AcpError.describe error)
-
-        match second with
-        | Ok result ->
-            Assert.False(result.TimedOut)
-            Assert.Equal(Some 7, result.ExitCode)
-        | Error error -> Assert.Fail(AcpError.describe error)
+            Directory.Delete(root, true)
 
 // ===========================================================================
 // CLIENT TESTS
