@@ -26,7 +26,7 @@ case "$1 $2" in
         if [ "${FK_TEST_CODEX_TURN_FAILS:-false}" = true ]; then
             printf '%s\n' '{"type":"turn.failed","error":{"message":"model not found"}}'
         else
-            printf '%s\n' '{"type":"turn.completed"}'
+            printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":70,"output_tokens":2}}'
         fi
         ;;
     *) exit 62 ;;
@@ -47,7 +47,7 @@ case "$1 $2" in
         printf '%s\n' 'written by Claude' > created.txt
         printf '%s\n' '{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}'
         printf '%s\n' '{"type":"user","tool_use_result":{"stdout":"CLAUDE_TOOL","stderr":""}}'
-        printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"CLAUDE_RESPONSE","modelUsage":{"claude-sonnet-5-5":{}}}'
+        printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"CLAUDE_RESPONSE","usage":{"input_tokens":7,"cache_creation_input_tokens":3,"cache_read_input_tokens":10,"output_tokens":5},"total_cost_usd":0.0123,"modelUsage":{"claude-sonnet-5-5":{"costBasis":"list"}}}'
         ;;
 esac
 """
@@ -197,6 +197,10 @@ digraph Mixed {
 
             let exitCode, output = runCli root dot [ "--auto-approve" ] []
             Assert.True((exitCode = 0), output)
+            Assert.Contains("CLI sign-in (openai): completed=1 (in=100 out=2", output)
+            Assert.Contains("CLI sign-in (anthropic): completed=1 (in=20 out=5", output)
+            Assert.Contains("Provider list-price estimate: $0.0123", output)
+            Assert.DoesNotContain("Total: $0.0000", output)
             Assert.Equal("success", status root "generate" "outcome")
             Assert.Equal("success", status root "edit" "outcome")
             assertNativeProvider root "generate" "openai" "gpt-6-astra"
@@ -205,6 +209,28 @@ digraph Mixed {
             Assert.Equal("CLAUDE_RESPONSE", File.ReadAllText(stageFile root "edit" "response.md").Trim())
             Assert.Equal("CLAUDE_TOOL", File.ReadAllText(stageFile root "edit" "tool_output.txt").Trim())
             Assert.Equal("written by Claude", File.ReadAllText(Path.Combine(workspace.FullName, "created.txt")).Trim()))
+
+[<Fact>]
+let ``Signed-in usage counts completed runs across loop restarts`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let dot =
+                """
+digraph UsageAcrossRestarts {
+    graph [default_max_retry=0]
+    start [shape=Mdiamond]
+    generate [shape=box, llm_model="gpt-6-astra", prompt="Respond with fixed text"]
+    check [shape=parallelogram, tool_command="test -f visited || { touch visited; exit 1; }"]
+    done [shape=Msquare]
+    start -> generate -> check
+    check -> generate [condition="outcome=fail", loop_restart=true]
+    check -> done [condition="outcome=success"]
+}
+"""
+
+            let exitCode, output = runCli root dot [] []
+            Assert.True((exitCode = 0), output)
+            Assert.Contains("CLI sign-in (openai): completed=2 (in=200 out=4", output))
 
 [<Fact>]
 let ``A failed native login fails the live stage without calling the model`` () =

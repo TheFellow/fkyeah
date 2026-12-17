@@ -17,7 +17,15 @@ module NativeProviderRunner =
           Timeout: TimeSpan
           AllowWrites: bool }
 
-    type Response = { Text: string; ToolOutput: string }
+    type Usage =
+        { InputTokens: int64
+          OutputTokens: int64
+          ListCostUsd: decimal option }
+
+    type Response =
+        { Text: string
+          ToolOutput: string
+          Usage: Usage option }
 
     type private ProcessOutput =
         { ExitCode: int
@@ -87,6 +95,52 @@ module NativeProviderRunner =
         else
             ""
 
+    let private tokenCount name json =
+        let value = field name json
+
+        if value.ValueKind = JsonValueKind.Number then
+            match value.TryGetInt64() with
+            | true, count when count >= 0L -> Some count
+            | _ -> None
+        else
+            None
+
+    let private readUsage cacheFields listCost json =
+        match tokenCount "input_tokens" json, tokenCount "output_tokens" json with
+        | Some input, Some output ->
+            let cacheInput =
+                cacheFields
+                |> List.sumBy (fun key -> tokenCount key json |> Option.defaultValue 0L)
+
+            Some
+                { InputTokens = input + cacheInput
+                  OutputTokens = output
+                  ListCostUsd = listCost }
+        | _ -> None
+
+    let private claudeListCost event =
+        let models = field "modelUsage" event
+        let total = field "total_cost_usd" event
+
+        if
+            models.ValueKind = JsonValueKind.Object
+            && total.ValueKind = JsonValueKind.Number
+        then
+            let entries = models.EnumerateObject() |> Seq.toArray
+
+            if
+                entries.Length > 0
+                && entries
+                   |> Array.forall (fun entry -> stringField "costBasis" entry.Value = "list")
+            then
+                match total.TryGetDecimal() with
+                | true, cost when cost >= 0m -> Some cost
+                | _ -> None
+            else
+                None
+        else
+            None
+
     let private parseJson (consume: JsonElement -> 'Result) (raw: string) =
         try
             use document = JsonDocument.Parse(raw)
@@ -133,11 +187,14 @@ module NativeProviderRunner =
     let private codexResponse model output =
         let mutable completed = false
         let mutable answer = ""
+        let mutable usage = None
         let toolOutput = ResizeArray<string>()
 
         let consume event =
             match stringField "type" event with
-            | "turn.completed" -> completed <- true
+            | "turn.completed" ->
+                completed <- true
+                usage <- readUsage [] None (field "usage" event)
             | "turn.failed" -> completed <- false
             | "item.completed" ->
                 let item = field "item" event
@@ -154,7 +211,8 @@ module NativeProviderRunner =
         if output.ExitCode = 0 && completed && not (String.IsNullOrWhiteSpace(answer)) then
             Ok
                 { Text = answer
-                  ToolOutput = String.concat "\n" toolOutput }
+                  ToolOutput = String.concat "\n" toolOutput
+                  Usage = usage }
         else
             Error(diagnose "codex" model output)
 
@@ -162,6 +220,7 @@ module NativeProviderRunner =
         let mutable success = false
         let mutable answer = ""
         let mutable differentModel = false
+        let mutable usage = None
         let toolOutput = ResizeArray<string>()
 
         let consume event =
@@ -180,13 +239,19 @@ module NativeProviderRunner =
                     && (field "is_error" event).ValueKind = JsonValueKind.False
 
                 answer <- stringField "result" event
-                let usage = field "modelUsage" event
+                let modelUsage = field "modelUsage" event
+
+                usage <-
+                    readUsage
+                        [ "cache_read_input_tokens"; "cache_creation_input_tokens" ]
+                        (claudeListCost event)
+                        (field "usage" event)
 
                 if
                     model.StartsWith("claude-", StringComparison.Ordinal)
-                    && usage.ValueKind = JsonValueKind.Object
+                    && modelUsage.ValueKind = JsonValueKind.Object
                 then
-                    differentModel <- usage.EnumerateObject() |> Seq.forall (fun entry -> entry.Name <> model)
+                    differentModel <- modelUsage.EnumerateObject() |> Seq.forall (fun entry -> entry.Name <> model)
             | _ -> ()
 
         for line in output.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries) do
@@ -197,7 +262,8 @@ module NativeProviderRunner =
         elif output.ExitCode = 0 && success && not (String.IsNullOrWhiteSpace(answer)) then
             Ok
                 { Text = answer
-                  ToolOutput = String.concat "\n" toolOutput }
+                  ToolOutput = String.concat "\n" toolOutput
+                  Usage = usage }
         else
             Error(diagnose "claude" model output)
 

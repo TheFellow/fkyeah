@@ -462,7 +462,7 @@ module Handlers =
                     context.Set("llm.auth", "api")
                     api.Execute({ node with Attributes = attributes }, context, graph, logsRoot) }
 
-    let private runNativeStage mode (node: Node) (graph: Graph) workingDir prompt =
+    let private runNativeStage recordUsage mode (node: Node) (graph: Graph) workingDir prompt =
         let allowWrites = mode <> Generate
         let provider, model = resolveNativeTarget node graph
 
@@ -509,6 +509,8 @@ module Handlers =
             request
             |> NativeProviderRunner.run
             |> Result.map (fun response ->
+                recordUsage (provider, response.Usage)
+
                 let metadata =
                     [ "llm.auth", "cli"
                       "llm.model", model
@@ -516,10 +518,29 @@ module Handlers =
                       "llm.last_node", node.Id ]
 
                 let clearedUsage = llmUsageKeys |> List.map (fun key -> key, "")
-                response.Text, response.ToolOutput, metadata @ clearedUsage)
+
+                let reportedUsage =
+                    match response.Usage with
+                    | Some usage ->
+                        [ "llm.input_tokens", usage.InputTokens.ToString(Globalization.CultureInfo.InvariantCulture)
+                          "llm.output_tokens", usage.OutputTokens.ToString(Globalization.CultureInfo.InvariantCulture)
+                          "llm.cli_list_cost_usd",
+                          usage.ListCostUsd
+                          |> Option.map (fun amount -> amount.ToString(Globalization.CultureInfo.InvariantCulture))
+                          |> Option.defaultValue "" ]
+                    | None -> [ "llm.cli_list_cost_usd", "" ]
+
+                response.Text, response.ToolOutput, metadata @ clearedUsage @ reportedUsage)
 
     /// Codergen handler: LLM task execution
-    type CodergenHandler(?backend: ICodergenBackend, ?nativeExecution: NativeExecution) =
+    type CodergenHandler
+        (
+            ?backend: ICodergenBackend,
+            ?nativeExecution: NativeExecution,
+            ?recordNativeUsage: string * NativeProviderRunner.Usage option -> unit
+        ) =
+        let recordUsage = defaultArg recordNativeUsage ignore
+
         interface IHandler with
             member _.Execute(node, context, graph, logsRoot) =
                 // 1. Build prompt
@@ -576,7 +597,8 @@ module Handlers =
 
                         let input = String.concat "\n\n" [ instructions; prompt ]
 
-                        runNativeStage mode node graph workingDir input |> Result.mapError Outcome.Fail
+                        runNativeStage recordUsage mode node graph workingDir input
+                        |> Result.mapError Outcome.Fail
                     | None ->
                         match backend with
                         | Some b -> b.Run(node, prompt, context) |> Result.map (fun text -> text, "", [])
@@ -1639,7 +1661,8 @@ type HandlerRegistry() =
             ?llmClient: Client,
             ?acpPermissionStrategy: AcpRuntime.PermissionStrategy,
             ?nativeAutoApprove: bool,
-            ?useNativeProvider: string -> bool
+            ?useNativeProvider: string -> bool,
+            ?recordNativeUsage: string * NativeProviderRunner.Usage option -> unit
         ) =
         let registry = HandlerRegistry()
         let interviewer = defaultArg interviewer (AutoApproveInterviewer() :> IInterviewer)
@@ -1652,7 +1675,8 @@ type HandlerRegistry() =
         registry.Register("exit", Handlers.ExitHandler())
 
         let withNative (api: IHandler) (mode: Handlers.NativeExecution) : IHandler =
-            let native = Handlers.CodergenHandler(nativeExecution = mode)
+            let native =
+                Handlers.CodergenHandler(nativeExecution = mode, ?recordNativeUsage = recordNativeUsage)
 
             match useNativeProvider with
             | Some choose -> Handlers.routeProvider choose api native

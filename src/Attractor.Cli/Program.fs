@@ -14,8 +14,6 @@ let cliVersion = "0.21.0"
 let mutable tracePath: string option = None
 let mutable cacheEnabled = false
 let mutable cacheDirectory: string option = None
-let mutable sharedCostLedger: CostLedger option = None
-let mutable sharedObservabilitySink = ObservabilitySink.none
 
 type ProviderAuth =
     | Auto
@@ -770,11 +768,8 @@ let validate (source: string) =
     else
         ExitSuccess
 
-/// Create a handler registry with LLM backend if keys are available
-let private configureClientMiddleware (client: UnifiedLlm.Client) =
+let private configureClientMiddleware (client: UnifiedLlm.Client) (ledger: CostLedger) =
     let validator = RequestValidator.fromCatalog ()
-    let ledger = CostLedger.inMemory ()
-    sharedCostLedger <- Some ledger
 
     let consoleSink =
         if verbose then
@@ -786,8 +781,6 @@ let private configureClientMiddleware (client: UnifiedLlm.Client) =
         match tracePath with
         | Some path -> ObservabilitySink.combine [ consoleSink; ObservabilitySink.jsonLines path ]
         | None -> consoleSink
-
-    sharedObservabilitySink <- sink
 
     client.AddMiddlewareFn(Middleware.validation validator sink)
     client.AddMiddlewareFn(Middleware.circuitBreaker CircuitBreakerConfig.Default sink)
@@ -841,7 +834,37 @@ let private printAuthStatus (mode: ProviderAuth) (simulate: bool) =
 
     printfn "API keys are checked for presence. Model access has not been tested."
 
-let makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) : HandlerRegistry =
+let private printUsageSummary (api: CostLedger, native: ConcurrentBag<string * NativeProviderRunner.Usage option>) =
+    if api.CallCount() > 0 then
+        printfn "API usage estimate — %s" (api.Summary())
+
+    for provider, runs in native.ToArray() |> Array.groupBy fst |> Array.sortBy fst do
+        let reported = runs |> Array.choose snd
+
+        if reported.Length = 0 then
+            printfn "CLI sign-in (%s): completed=%d, token counts unavailable" provider runs.Length
+        else
+            let input = reported |> Array.sumBy _.InputTokens
+            let output = reported |> Array.sumBy _.OutputTokens
+
+            printfn
+                "CLI sign-in (%s): completed=%d (in=%d out=%d, usage reports=%d)"
+                provider
+                runs.Length
+                input
+                output
+                reported.Length
+
+            let estimates = reported |> Array.choose _.ListCostUsd
+
+            if estimates.Length > 0 then
+                let total = estimates |> Array.sum |> float
+                printfn "  Provider list-price estimate: $%.4f (runs=%d)" total estimates.Length
+
+let private makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) =
+    let api = CostLedger.inMemory ()
+    let native = ConcurrentBag<string * NativeProviderRunner.Usage option>()
+
     let interviewer: IInterviewer =
         if autoApprove then
             AutoApproveInterviewer() :> IInterviewer
@@ -854,52 +877,57 @@ let makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAut
         else
             AcpRuntime.PermissionStrategy.DenyAll
 
-    if simulate then
-        eprintfn "  Simulation mode (--simulate)"
-        HandlerRegistry.CreateDefault(interviewer = interviewer, acpPermissionStrategy = acpPermissionStrategy)
-    elif providerAuth = Cli then
-        eprintfn "  Using provider CLI sign-in"
+    let registry =
+        if simulate then
+            eprintfn "  Simulation mode (--simulate)"
+            HandlerRegistry.CreateDefault(interviewer = interviewer, acpPermissionStrategy = acpPermissionStrategy)
+        elif providerAuth = Cli then
+            eprintfn "  Using provider CLI sign-in"
 
-        HandlerRegistry.CreateDefault(
-            interviewer = interviewer,
-            acpPermissionStrategy = acpPermissionStrategy,
-            nativeAutoApprove = autoApprove
-        )
-    else
-        let llmClient = UnifiedLlm.Client()
-        configureClientMiddleware llmClient
-
-        for _, label, variable, createAdapter in apiProviders do
-            let key = Environment.GetEnvironmentVariable(variable)
-
-            if not (String.IsNullOrEmpty(key)) then
-                eprintfn "  Registered %s adapter (%s)" label variable
-                llmClient.RegisterAdapter(createAdapter key)
-
-        let backend = LlmBackend(llmClient) :> ICodergenBackend
-
-        let nativeAutoApprove = if providerAuth = Auto then Some autoApprove else None
-
-        let useNativeProvider (provider: string) =
-            NativeProviderRunner.supportsProvider provider
-            && not (llmClient.IsProviderRegistered(provider))
-
-        if providerAuth = Auto then
-            eprintfn "  Detecting authentication per provider"
+            HandlerRegistry.CreateDefault(
+                interviewer = interviewer,
+                acpPermissionStrategy = acpPermissionStrategy,
+                nativeAutoApprove = autoApprove,
+                recordNativeUsage = native.Add
+            )
         else
-            eprintfn "  Using API-key authentication"
+            let llmClient = UnifiedLlm.Client()
+            configureClientMiddleware llmClient api
 
-        HandlerRegistry.CreateDefault(
-            interviewer = interviewer,
-            backend = backend,
-            llmClient = llmClient,
-            acpPermissionStrategy = acpPermissionStrategy,
-            ?nativeAutoApprove = nativeAutoApprove,
-            useNativeProvider = useNativeProvider
-        )
+            for _, label, variable, createAdapter in apiProviders do
+                let key = Environment.GetEnvironmentVariable(variable)
+
+                if not (String.IsNullOrEmpty(key)) then
+                    eprintfn "  Registered %s adapter (%s)" label variable
+                    llmClient.RegisterAdapter(createAdapter key)
+
+            let backend = LlmBackend(llmClient) :> ICodergenBackend
+
+            let nativeAutoApprove = if providerAuth = Auto then Some autoApprove else None
+
+            let useNativeProvider (provider: string) =
+                NativeProviderRunner.supportsProvider provider
+                && not (llmClient.IsProviderRegistered(provider))
+
+            if providerAuth = Auto then
+                eprintfn "  Detecting authentication per provider"
+            else
+                eprintfn "  Using API-key authentication"
+
+            HandlerRegistry.CreateDefault(
+                interviewer = interviewer,
+                backend = backend,
+                llmClient = llmClient,
+                acpPermissionStrategy = acpPermissionStrategy,
+                ?nativeAutoApprove = nativeAutoApprove,
+                useNativeProvider = useNativeProvider,
+                recordNativeUsage = native.Add
+            )
+
+    registry, (api, native)
 
 let run (source: string) (logsRoot: string) (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) =
-    let registry = makeRegistry autoApprove simulate providerAuth
+    let registry, usage = makeRegistry autoApprove simulate providerAuth
 
     let emitter = EventEmitter()
     emitter.AddObserver(ConsoleEventObserver())
@@ -924,19 +952,20 @@ let run (source: string) (logsRoot: string) (autoApprove: bool) (simulate: bool)
     | StageStatus.Success ->
         printfn "Result: SUCCESS"
         printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
-        sharedCostLedger |> Option.iter (fun ledger -> printfn "%s" (ledger.Summary()))
+        printUsageSummary usage
         printfn "Logs: %s" logsRoot
         ExitSuccess
     | StageStatus.PartialSuccess ->
         printfn "Result: PARTIAL SUCCESS"
         printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
-        sharedCostLedger |> Option.iter (fun ledger -> printfn "%s" (ledger.Summary()))
+        printUsageSummary usage
         printfn "Logs: %s" logsRoot
         ExitSuccess
     | _ ->
         eprintfn "Result: FAILED"
         eprintfn "Reason: %s" result.FinalOutcome.FailureReason
         eprintfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
+        printUsageSummary usage
         eprintfn "Logs: %s" logsRoot
         ExitPipelineFailure
 
@@ -957,7 +986,7 @@ let resume
             eprintfn "Specify a DOT file when resuming: attractor <file.dot> --resume <logs-dir>"
             ExitConfigError
         | Some f ->
-            let registry = makeRegistry autoApprove simulate providerAuth
+            let registry, usage = makeRegistry autoApprove simulate providerAuth
 
             let source = File.ReadAllText(f)
             let (graph, _) = Transforms.preparePipeline source None
@@ -985,10 +1014,12 @@ let resume
             | StageStatus.Success ->
                 printfn "Result: SUCCESS"
                 printfn "Completed stages: %s" (result.CompletedNodes |> String.concat " -> ")
+                printUsageSummary usage
                 ExitSuccess
             | _ ->
                 eprintfn "Result: FAILED"
                 eprintfn "Reason: %s" result.FinalOutcome.FailureReason
+                printUsageSummary usage
                 ExitPipelineFailure
 
 type PendingQuestion =
@@ -1169,7 +1200,7 @@ let serve (port: int) (providerAuth: ProviderAuth) =
         let id = Guid.NewGuid().ToString("N")
         let logsRoot = Path.Combine(".ai", "attractor-logs", id)
         let interviewer = HttpInterviewer()
-        let registry = makeRegistry autoApprove simulate providerAuth
+        let registry, _ = makeRegistry autoApprove simulate providerAuth
 
         if not autoApprove then
             registry.Register("wait.human", Handlers.WaitForHumanHandler(interviewer))
