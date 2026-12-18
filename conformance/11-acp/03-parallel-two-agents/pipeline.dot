@@ -6,12 +6,12 @@ digraph acp_parallel_two {
     agent_a [shape=tab, type="acp.agent",
         acp_transport="stdio",
         acp_command="dotnet",
-        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net10.0/MockAcpAgent.dll\"]",
+        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net11.0/MockAcpAgent.dll\"]",
         prompt="Handle task A"]
     agent_b [shape=tab, type="acp.agent",
         acp_transport="stdio",
         acp_command="dotnet",
-        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net10.0/MockAcpAgent.dll\"]",
+        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net11.0/MockAcpAgent.dll\"]",
         prompt="Handle task B"]
     join [shape=tripleoctagon]
     done [shape=Msquare]

@@ -6,7 +6,7 @@ digraph acp_permission_gate {
     gated_task [shape=tab, type="acp.agent",
         acp_transport="stdio",
         acp_command="dotnet",
-        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net10.0/MockAcpAgent.dll\",\"--deny-test\"]",
+        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net11.0/MockAcpAgent.dll\",\"--deny-test\"]",
         prompt="Try to read a file if needed"]
 
     start -> gated_task -> done

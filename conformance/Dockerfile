@@ -2,7 +2,7 @@
 # Build from repo root: docker build -f conformance/Dockerfile .
 
 # ── Stage 1: Build attractor binary ───────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:10.0-preview AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 
 WORKDIR /src
 COPY Attractor.slnx ./
@@ -21,7 +21,7 @@ RUN dotnet publish tests/Fixtures/MockAcpAgent/MockAcpAgent.fsproj \
     -c Release --self-contained -o /app/mock-acp-agent
 
 # ── Stage 2: Runtime with all language runtimes ───────────────────
-FROM mcr.microsoft.com/dotnet/runtime:10.0-preview
+FROM mcr.microsoft.com/dotnet/runtime:11.0
 
 # Install language runtimes and tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
