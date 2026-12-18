@@ -99,7 +99,9 @@ let private runCli
     start.Environment["HOME"] <- root
 
     for name in
-        [ "OPENAI_API_KEY"
+        [ "GEMINI_API_KEY"
+          "OPENROUTER_API_KEY"
+          "OPENAI_API_KEY"
           "CODEX_API_KEY"
           "CODEX_ACCESS_TOKEN"
           "OPENAI_IDENTITY_TOKEN_FILE"
