@@ -357,7 +357,7 @@ checkpoint.json                // crash recovery (resume with --resume)
 
 ## Architecture
 
-Six F# libraries targeting .NET 10.0:
+Six F# libraries targeting .NET 11:
 
 ```
 src/Attractor/          16 modules — pipeline engine, DOT parser, handlers, validation

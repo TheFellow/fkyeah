@@ -6,7 +6,7 @@ digraph acp_stdio_test {
     agent_task [shape=tab, type="acp.agent",
         acp_transport="stdio",
         acp_command="dotnet",
-        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net10.0/MockAcpAgent.dll\"]",
+        acp_args_json="[\"../../../tests/Fixtures/MockAcpAgent/bin/Debug/net11.0/MockAcpAgent.dll\"]",
         prompt="Implement the greeting feature"]
 
     start -> agent_task -> done

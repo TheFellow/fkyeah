@@ -24,7 +24,7 @@ Install Codex and Claude Code on the machine running fkyeah. Sign in using `code
 
 ```bash
 dotnet build src/Attractor.Cli/Attractor.Cli.fsproj -c Release
-ATTRACTOR_BIN="$PWD/src/Attractor.Cli/bin/Release/net10.0/Attractor.Cli" \
+ATTRACTOR_BIN="$PWD/src/Attractor.Cli/bin/Release/net11.0/Attractor.Cli" \
   ./conformance/run-all.sh --signed-in
 ```
 
