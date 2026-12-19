@@ -9,13 +9,18 @@ open System.Threading
 
 module NativeProviderRunner =
 
+    type Access =
+        | ReadOnly
+        | WorkspaceWrite
+        | FullAccess
+
     type Request =
         { Provider: string
           Model: string
           Prompt: string
           WorkingDirectory: string
           Timeout: TimeSpan
-          AllowWrites: bool }
+          Access: Access }
 
     type Usage =
         { InputTokens: int64
@@ -296,10 +301,10 @@ module NativeProviderRunner =
 
     let private codexArguments request =
         let sandbox =
-            if request.AllowWrites then
-                "workspace-write"
-            else
-                "read-only"
+            match request.Access with
+            | ReadOnly -> "read-only"
+            | WorkspaceWrite -> "workspace-write"
+            | FullAccess -> "danger-full-access"
 
         [ "exec"
           "--ignore-user-config"
@@ -327,12 +332,31 @@ module NativeProviderRunner =
           "-" ]
 
     let private claudeArguments request =
-        let tools = if request.AllowWrites then "Read,Write,Edit,Bash" else ""
-        let permissions = if request.AllowWrites then "acceptEdits" else "plan"
+        let accessArguments =
+            match request.Access with
+            | FullAccess ->
+                [ "--dangerously-skip-permissions"
+                  "--settings"
+                  """{"sandbox":{"enabled":false}}""" ]
+            | access ->
+                let tools =
+                    if access = WorkspaceWrite then
+                        "Read,Write,Edit,Bash"
+                    else
+                        ""
+
+                let permissions = if access = WorkspaceWrite then "acceptEdits" else "plan"
+
+                [ "--restricted"
+                  "--permission-mode"
+                  permissions
+                  "--settings"
+                  """{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"failIfUnavailable":true}}"""
+                  "--tools"
+                  tools ]
 
         [ "-p"
           "--safe-mode"
-          "--restricted"
           "--strict-mcp-config"
           "--disallowed-tools"
           "mcp__*"
@@ -343,14 +367,9 @@ module NativeProviderRunner =
           "--verbose"
           "--model"
           request.Model
-          "--permission-mode"
-          permissions
           "--permission-prompts"
-          "none"
-          "--settings"
-          """{"sandbox":{"enabled":true,"autoAllowBashIfSandboxed":true,"allowUnsandboxedCommands":false,"failIfUnavailable":true}}"""
-          "--tools"
-          tools ]
+          "none" ]
+        @ accessArguments
 
     let private codexOverrides =
         [ "OPENAI_API_KEY"
@@ -419,7 +438,7 @@ module NativeProviderRunner =
                 checkSignIn binary overrides deadline.Token
                 |> Result.bind (fun () ->
                     let prompt =
-                        if not request.AllowWrites && binary = "codex" then
+                        if request.Access = ReadOnly && binary = "codex" then
                             "Answer the following task with text only. Do not invoke tools.\n\n"
                             + request.Prompt
                         else

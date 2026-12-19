@@ -21,6 +21,7 @@ case "$1 $2" in
             *' gpt-6-astra '*) ;;
             *) exit 61 ;;
         esac
+        printf '%s\n' "$@" > codex.args
         printf '%s\n' ran > codex.called
         printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"CODEX_RESPONSE"}}'
         if [ "${FK_TEST_CODEX_TURN_FAILS:-false}" = true ]; then
@@ -44,6 +45,7 @@ case "$1 $2" in
             *' claude-sonnet-5-5 '*) ;;
             *) exit 63 ;;
         esac
+        printf '%s\n' "$@" > claude.args
         printf '%s\n' 'written by Claude' > created.txt
         printf '%s\n' '{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}'
         printf '%s\n' '{"type":"user","tool_use_result":{"stdout":"CLAUDE_TOOL","stderr":""}}'
@@ -180,7 +182,7 @@ let ``Status reports available authentication without running a stage or printin
             Assert.Empty(Directory.GetFiles(root, "created.txt", SearchOption.AllDirectories)))
 
 [<Fact>]
-let ``Native sign in routes stylesheet models and preserves text and coding artifacts`` () =
+let ``Native sign in warns about unsupported controls and preserves text and coding artifacts`` () =
     if not (OperatingSystem.IsWindows()) then
         withFixture (fun root ->
             let workspace = Directory.CreateDirectory(Path.Combine(root, "work"))
@@ -190,15 +192,28 @@ let ``Native sign in routes stylesheet models and preserves text and coding arti
 digraph Mixed {
     graph [default_max_retry=0, model_stylesheet="#generate { llm_model: gpt-6-astra; } #edit { llm_model: claude-sonnet-5-5; }"]
     start [shape=Mdiamond]
-    generate [shape=box, prompt="Respond with fixed text"]
-    edit [shape=tab, cwd="work", prompt="Create created.txt in the current directory and check its contents"]
+    generate [shape=box, max_tokens=256, prompt="Respond with fixed text"]
+    edit [shape=tab, cwd="work", max_turns=20, max_tool_rounds=10, command_timeout=5000,
+          thread_id="editing", reasoning_effort="low",
+          prompt="Create created.txt in the current directory and check its contents"]
     done [shape=Msquare]
     start -> generate -> edit -> done
 }
 """
 
-            let exitCode, output = runCli root dot [ "--auto-approve" ] []
+            let exitCode, output = runCli root dot [ "--sandboxed"; "--auto-approve" ] []
             Assert.True((exitCode = 0), output)
+
+            Assert.Contains(
+                "Warning: signed-in openai stage 'generate' will run without enforcing max_tokens.",
+                output
+            )
+
+            Assert.Contains(
+                "Warning: signed-in anthropic stage 'edit' will run without enforcing thread_id, max_turns, max_tool_rounds, command_timeout, reasoning_effort.",
+                output
+            )
+
             Assert.Contains("CLI sign-in (openai): completed=1 (in=100 out=2", output)
             Assert.Contains("CLI sign-in (anthropic): completed=1 (in=20 out=5", output)
             Assert.Contains("Provider list-price estimate: $0.0123", output)
@@ -207,10 +222,45 @@ digraph Mixed {
             Assert.Equal("success", status root "edit" "outcome")
             assertNativeProvider root "generate" "openai" "gpt-6-astra"
             assertNativeProvider root "edit" "anthropic" "claude-sonnet-5-5"
+            Assert.Contains("read-only", File.ReadAllLines(Path.Combine(root, "codex.args")))
+            Assert.Contains("--restricted", File.ReadAllLines(Path.Combine(workspace.FullName, "claude.args")))
             Assert.Equal("CODEX_RESPONSE", File.ReadAllText(stageFile root "generate" "response.md").Trim())
             Assert.Equal("CLAUDE_RESPONSE", File.ReadAllText(stageFile root "edit" "response.md").Trim())
             Assert.Equal("CLAUDE_TOOL", File.ReadAllText(stageFile root "edit" "tool_output.txt").Trim())
             Assert.Equal("written by Claude", File.ReadAllText(Path.Combine(workspace.FullName, "created.txt")).Trim()))
+
+[<Fact>]
+let ``Signed-in coding stages default to full access without auto-approve`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let codexWorkspace = Directory.CreateDirectory(Path.Combine(root, "codex-work"))
+
+            let dot =
+                """
+digraph Yolo {
+    graph [default_max_retry=0]
+    start [shape=Mdiamond]
+    generate [shape=box, llm_model="gpt-6-astra", prompt="Generate text"]
+    codex_edit [shape=tab, llm_model="gpt-6-astra", cwd="codex-work", prompt="Edit the workspace"]
+    claude_edit [shape=tab, llm_model="claude-sonnet-5-5", prompt="Edit the workspace"]
+    done [shape=Msquare]
+    start -> generate -> codex_edit -> claude_edit -> done
+}
+"""
+
+            let exitCode, output = runCli root dot [ "--provider-auth"; "cli" ] []
+            Assert.True((exitCode = 0), output)
+            Assert.Contains("read-only", File.ReadAllLines(Path.Combine(root, "codex.args")))
+
+            Assert.Contains(
+                "danger-full-access",
+                File.ReadAllLines(Path.Combine(codexWorkspace.FullName, "codex.args"))
+            )
+
+            let claudeArgs = File.ReadAllLines(Path.Combine(root, "claude.args"))
+            Assert.Contains("--dangerously-skip-permissions", claudeArgs)
+            Assert.Contains("""{"sandbox":{"enabled":false}}""", claudeArgs)
+            Assert.DoesNotContain("--restricted", claudeArgs))
 
 [<Fact>]
 let ``Signed-in usage counts completed runs across loop restarts`` () =

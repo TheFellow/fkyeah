@@ -10,7 +10,7 @@ open Attractor
 open UnifiedLlm
 
 let mutable verbose = true
-let cliVersion = "0.21.0"
+let cliVersion = "0.22.0"
 let mutable tracePath: string option = None
 let mutable cacheEnabled = false
 let mutable cacheDirectory: string option = None
@@ -291,6 +291,8 @@ Options:
   --validate         Validate the DOT file without executing
   --resume <dir>     Resume from checkpoint in the given logs directory
   --auto-approve     Auto-approve all human gates (no interactive prompts)
+  --yolo             Give local signed-in coding stages full access (default)
+  --sandboxed        Use the provider workspace sandbox for local signed-in coding stages
   --simulate         Run with simulated LLM responses (no API keys needed)
   --provider-auth    auto (default), api (require API keys), or cli (require provider sign-in)
   --status           Show available credentials and the selected method for each provider
@@ -310,7 +312,9 @@ Environment:
   OPENROUTER_API_KEY Enables live OpenRouter calls (provider=openrouter)
 
 Without a provider API key, auto uses the account signed in via `codex login` or `claude auth login`.
-Signed-in coding stages require --auto-approve."""
+Local signed-in coding stages have full filesystem and network access by default.
+Use --sandboxed --auto-approve for workspace-sandboxed coding stages.
+Without --auto-approve, human gates stay interactive."""
 
 let printSchema () =
     printfn
@@ -623,6 +627,7 @@ let parseArgs (args: string array) =
     let mutable validateOnly = false
     let mutable resumeDir = None
     let mutable autoApprove = false
+    let mutable nativeFullAccess = None
     let mutable showHelp = false
     let mutable showSchema = false
     let mutable showExample = false
@@ -651,6 +656,8 @@ let parseArgs (args: string array) =
             resumeDir <- Some args[i + 1]
             i <- i + 1
         | "--auto-approve" -> autoApprove <- true
+        | "--yolo" -> nativeFullAccess <- Some true
+        | "--sandboxed" -> nativeFullAccess <- Some false
         | "--simulate" -> simulate <- true
         | "--provider-auth" ->
             let mode = if i + 1 < args.Length then args[i + 1] else ""
@@ -707,6 +714,7 @@ let parseArgs (args: string array) =
      validateOnly,
      resumeDir,
      autoApprove,
+     nativeFullAccess,
      showHelp,
      showSchema,
      showExample,
@@ -861,7 +869,7 @@ let private printUsageSummary (api: CostLedger, native: ConcurrentBag<string * N
                 let total = estimates |> Array.sum |> float
                 printfn "  Provider list-price estimate: $%.4f (runs=%d)" total estimates.Length
 
-let private makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) =
+let private makeRegistry (autoApprove: bool) (yolo: bool) (simulate: bool) (providerAuth: ProviderAuth) =
     let api = CostLedger.inMemory ()
     let native = ConcurrentBag<string * NativeProviderRunner.Usage option>()
 
@@ -888,6 +896,7 @@ let private makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: Pro
                 interviewer = interviewer,
                 acpPermissionStrategy = acpPermissionStrategy,
                 nativeAutoApprove = autoApprove,
+                nativeFullAccess = yolo,
                 recordNativeUsage = native.Add
             )
         else
@@ -920,14 +929,22 @@ let private makeRegistry (autoApprove: bool) (simulate: bool) (providerAuth: Pro
                 llmClient = llmClient,
                 acpPermissionStrategy = acpPermissionStrategy,
                 ?nativeAutoApprove = nativeAutoApprove,
+                nativeFullAccess = yolo,
                 useNativeProvider = useNativeProvider,
                 recordNativeUsage = native.Add
             )
 
     registry, (api, native)
 
-let run (source: string) (logsRoot: string) (autoApprove: bool) (simulate: bool) (providerAuth: ProviderAuth) =
-    let registry, usage = makeRegistry autoApprove simulate providerAuth
+let run
+    (source: string)
+    (logsRoot: string)
+    (autoApprove: bool)
+    (yolo: bool)
+    (simulate: bool)
+    (providerAuth: ProviderAuth)
+    =
+    let registry, usage = makeRegistry autoApprove yolo simulate providerAuth
 
     let emitter = EventEmitter()
     emitter.AddObserver(ConsoleEventObserver())
@@ -973,6 +990,7 @@ let resume
     (logsRoot: string)
     (dotFile: string option)
     (autoApprove: bool)
+    (yolo: bool)
     (simulate: bool)
     (providerAuth: ProviderAuth)
     =
@@ -986,7 +1004,7 @@ let resume
             eprintfn "Specify a DOT file when resuming: attractor <file.dot> --resume <logs-dir>"
             ExitConfigError
         | Some f ->
-            let registry, usage = makeRegistry autoApprove simulate providerAuth
+            let registry, usage = makeRegistry autoApprove yolo simulate providerAuth
 
             let source = File.ReadAllText(f)
             let (graph, _) = Transforms.preparePipeline source None
@@ -1200,7 +1218,7 @@ let serve (port: int) (providerAuth: ProviderAuth) =
         let id = Guid.NewGuid().ToString("N")
         let logsRoot = Path.Combine(".ai", "attractor-logs", id)
         let interviewer = HttpInterviewer()
-        let registry, _ = makeRegistry autoApprove simulate providerAuth
+        let registry, _ = makeRegistry autoApprove false simulate providerAuth
 
         if not autoApprove then
             registry.Register("wait.human", Handlers.WaitForHumanHandler(interviewer))
@@ -1438,6 +1456,7 @@ let main args =
              validateOnly,
              resumeDir,
              autoApprove,
+             nativeFullAccess,
              showHelp,
              showSchema,
              showExample,
@@ -1468,6 +1487,8 @@ let main args =
             |> Result.bind (fun mode ->
                 if mode = Cli && (simulate || cache || trace.IsSome) then
                     Result.Error "--provider-auth cli cannot be combined with --simulate, --cache, or --trace."
+                elif nativeFullAccess = Some true && (mode = Api || simulate || servePort.IsSome) then
+                    Result.Error "--yolo applies to signed-in coding stages during local runs and resumes."
                 else
                     Ok mode)
 
@@ -1495,9 +1516,11 @@ let main args =
             printUsage ()
             if showHelp then ExitSuccess else ExitConfigError
         | Ok mode ->
+            let yolo = defaultArg nativeFullAccess true
+
             try
                 match resumeDir with
-                | Some dir -> resume dir dotFile autoApprove simulate mode
+                | Some dir -> resume dir dotFile autoApprove yolo simulate mode
                 | None ->
                     let file = dotFile.Value
 
@@ -1519,7 +1542,7 @@ let main args =
                                         DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss")
                                     ))
 
-                            run source logs autoApprove simulate mode
+                            run source logs autoApprove yolo simulate mode
             with
             | :? OperationCanceledException ->
                 eprintfn ""

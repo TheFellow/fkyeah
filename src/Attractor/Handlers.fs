@@ -414,7 +414,7 @@ module Handlers =
 
     type NativeExecution =
         | Generate
-        | Code of autoApprove: bool
+        | Code of autoApprove: bool * fullAccess: bool
 
     let private requestedModel (node: Node) (graph: Graph) =
         if node.LlmModel <> "" then
@@ -463,7 +463,12 @@ module Handlers =
                     api.Execute({ node with Attributes = attributes }, context, graph, logsRoot) }
 
     let private runNativeStage recordUsage mode (node: Node) (graph: Graph) workingDir prompt =
-        let allowWrites = mode <> Generate
+        let access =
+            match mode with
+            | Generate -> NativeProviderRunner.ReadOnly
+            | Code(_, true) -> NativeProviderRunner.FullAccess
+            | Code(_, false) -> NativeProviderRunner.WorkspaceWrite
+
         let provider, model = resolveNativeTarget node graph
 
         let unsupported =
@@ -485,26 +490,27 @@ module Handlers =
         let timeout =
             match node.Timeout with
             | Some duration -> duration.ToTimeSpan()
-            | None -> TimeSpan.FromSeconds(if allowWrites then 180.0 else 120.0)
+            | None -> TimeSpan.FromSeconds(if mode = Generate then 120.0 else 180.0)
 
-        if mode = Code false then
-            Result.Error "Signed-in coding stages need --auto-approve to allow workspace edits and commands."
-        elif not unsupported.IsEmpty then
-            let attributes = String.concat ", " unsupported
-            Result.Error($"Signed-in stages cannot enforce these attributes: {attributes}.")
+        if mode = Code(false, false) then
+            Result.Error "Sandboxed signed-in coding stages need --auto-approve to allow workspace edits and commands."
         elif
             node.GetAttr("timeout").IsSome
             && (node.Timeout.IsNone || timeout <= TimeSpan.Zero)
         then
             Result.Error "Signed-in stage timeout must be a positive duration."
         else
+            if not unsupported.IsEmpty then
+                let attributes = String.concat ", " unsupported
+                eprintfn "Warning: signed-in %s stage '%s' will run without enforcing %s." provider node.Id attributes
+
             let request: NativeProviderRunner.Request =
                 { Provider = provider
                   Model = model
                   Prompt = prompt
                   WorkingDirectory = workingDir
                   Timeout = timeout
-                  AllowWrites = allowWrites }
+                  Access = access }
 
             request
             |> NativeProviderRunner.run
@@ -1661,6 +1667,7 @@ type HandlerRegistry() =
             ?llmClient: Client,
             ?acpPermissionStrategy: AcpRuntime.PermissionStrategy,
             ?nativeAutoApprove: bool,
+            ?nativeFullAccess: bool,
             ?useNativeProvider: string -> bool,
             ?recordNativeUsage: string * NativeProviderRunner.Usage option -> unit
         ) =
@@ -1694,7 +1701,9 @@ type HandlerRegistry() =
         let apiCoding = Handlers.CodingAgentHandler(llmClient)
 
         match nativeAutoApprove with
-        | Some autoApprove -> registry.Register("coding_agent", withNative apiCoding (Handlers.Code autoApprove))
+        | Some autoApprove ->
+            let mode = Handlers.Code(autoApprove, defaultArg nativeFullAccess false)
+            registry.Register("coding_agent", withNative apiCoding mode)
         | None -> registry.Register("coding_agent", apiCoding)
 
         registry.Register("wait.human", Handlers.WaitForHumanHandler(interviewer))
