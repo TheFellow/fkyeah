@@ -16,7 +16,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Refine DoD",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     max_retries=1,
     prompt="Refine or propose definition of done for TASK=$task. If DoD is missing or weak, state concrete gaps. Produce concise acceptance criteria that are testable."
@@ -28,7 +28,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Refine DoD (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Refine/propose DoD for TASK=$task. Write proposal text suitable for .ai/dod_gemini.md."
   ];
@@ -37,7 +37,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Refine DoD (GPT)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Refine/propose DoD for TASK=$task. Write proposal text suitable for .ai/dod_gpt.md."
   ];
@@ -46,7 +46,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Refine DoD (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Refine/propose DoD for TASK=$task. Write proposal text suitable for .ai/dod_opus.md."
   ];
@@ -57,7 +57,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Consolidate DoD",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Synthesize DoD proposals from all models into one consensus DoD with unambiguous, testable checks."
   ];
@@ -68,7 +68,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Plan (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Create implementation plan from consensus DoD for TASK=$task."
   ];
@@ -77,7 +77,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Plan (GPT)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Create implementation plan from consensus DoD for TASK=$task."
   ];
@@ -86,7 +86,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Plan (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Create implementation plan from consensus DoD for TASK=$task."
   ];
@@ -97,7 +97,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Debate & Consolidate",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Debate and synthesize the three plans into one final executable plan."
   ];
@@ -106,7 +106,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Implement",
     llm_provider="openai",
-    llm_model="gpt-5.3-codex",
+    llm_model="gpt-6-astra",
     reasoning_effort="high",
     allow_partial=true,
     prompt="Execute final plan for TASK=$task and summarize concrete changes, artifacts, and constraints encountered."
@@ -116,7 +116,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Verify Outputs",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Verify outputs against consensus DoD with evidence. If verification is weak or missing, mark as retry/fail with explicit gaps."
   ];
@@ -127,7 +127,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Review (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Review implementation+verification evidence strictly. Return PASS/FAIL reasoning and required fixes."
   ];
@@ -136,7 +136,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Review (GPT)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Review implementation+verification evidence strictly. Return PASS/FAIL reasoning and required fixes."
   ];
@@ -145,7 +145,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Review (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Review implementation+verification evidence strictly. Return PASS/FAIL reasoning and required fixes."
   ];
@@ -156,7 +156,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Review Consensus",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     max_retries=1,
     retry_target="Implement",
@@ -168,7 +168,7 @@ digraph ConsensusTaskParity {
     shape=box,
     label="Postmortem",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Write failure postmortem and concrete plan improvements before restart."
   ];

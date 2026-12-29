@@ -27,7 +27,7 @@ digraph Megaplan {
     shape=box,
     label="Read Conventions (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Review repository conventions and summarize coding, testing, release, and delivery constraints for sprint planning."
   ];
@@ -36,7 +36,7 @@ digraph Megaplan {
     shape=box,
     label="Check Ledger (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Review .ai/ledger.tsv and summarize sprint throughput, active work, and carryover risk."
   ];
@@ -45,7 +45,7 @@ digraph Megaplan {
     shape=box,
     label="Analyze Recent Sprints (Claude)",
     llm_provider="anthropic",
-    llm_model="claude-sonnet-4-6",
+    llm_model="claude-sonnet-5-5",
     reasoning_effort="high",
     prompt="Inspect recent artifacts in .ai/sprints and .ai/drafts. Summarize recurring patterns, misses, and high-leverage practices."
   ];
@@ -54,7 +54,7 @@ digraph Megaplan {
     shape=box,
     label="Explore Seed Context (Claude)",
     llm_provider="anthropic",
-    llm_model="claude-sonnet-4-6",
+    llm_model="claude-sonnet-5-5",
     reasoning_effort="high",
     prompt="Explore the codebase and identify architecture, risk hotspots, and implementation dependencies for the upcoming sprint."
   ];
@@ -65,7 +65,7 @@ digraph Megaplan {
     shape=box,
     label="Synthesize Orientation",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Synthesize orientation outputs into a planning brief with assumptions, constraints, risks, and execution priorities."
   ];
@@ -76,7 +76,7 @@ digraph Megaplan {
     shape=box,
     label="Claude Intent",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Draft a focused sprint intent document: scope, non-goals, constraints, milestones, DoD, and validation plan."
   ];
@@ -85,7 +85,7 @@ digraph Megaplan {
     shape=box,
     label="Codex Intent",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Draft an implementation-first sprint intent emphasizing execution order, dependencies, and verification criteria."
   ];
@@ -94,7 +94,7 @@ digraph Megaplan {
     shape=box,
     label="Gemini Intent",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Draft a delivery-focused sprint intent emphasizing predictable cadence, risk control, and observability."
   ];
@@ -107,7 +107,7 @@ digraph Megaplan {
     shape=box,
     label="Claude Initial Draft",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Create a complete sprint draft from the planning brief and intent context. Include milestones, DoD mapping, and validation steps."
   ];
@@ -116,7 +116,7 @@ digraph Megaplan {
     shape=box,
     label="Codex Initial Draft",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Create an independent complete sprint draft with concrete implementation sequencing and test strategy."
   ];
@@ -125,7 +125,7 @@ digraph Megaplan {
     shape=box,
     label="Gemini Initial Draft",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Create an independent complete sprint draft with risk controls, checkpoints, and rollout/verification cadence."
   ];
@@ -138,7 +138,7 @@ digraph Megaplan {
     shape=box,
     label="Claude Questions",
     llm_provider="anthropic",
-    llm_model="claude-sonnet-4-6",
+    llm_model="claude-sonnet-5-5",
     reasoning_effort="high",
     prompt="Generate concise high-signal clarification questions needed to resolve conflicts across initial drafts."
   ];
@@ -147,7 +147,7 @@ digraph Megaplan {
     shape=box,
     label="Codex Questions",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Generate concise implementation-risk clarification questions for the sprint plan."
   ];
@@ -156,7 +156,7 @@ digraph Megaplan {
     shape=box,
     label="Gemini Questions",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Generate concise delivery and validation clarification questions for the sprint plan."
   ];
@@ -174,7 +174,7 @@ digraph Megaplan {
     shape=box,
     label="Capture Interview Answers",
     llm_provider="anthropic",
-    llm_model="claude-sonnet-4-6",
+    llm_model="claude-sonnet-5-5",
     reasoning_effort="high",
     prompt="Capture interview answers and summarize the concrete plan deltas that must be applied in revision."
   ];
@@ -183,7 +183,7 @@ digraph Megaplan {
     shape=box,
     label="Skip Interview",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="low",
     prompt="Document interview skip assumptions and constraints so revision remains deterministic and auditable."
   ];
@@ -194,7 +194,7 @@ digraph Megaplan {
     shape=box,
     label="Claude Revised Draft",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Revise the sprint draft using question/interview outcomes and strengthen clarity, traceability, and DoD mapping."
   ];
@@ -203,7 +203,7 @@ digraph Megaplan {
     shape=box,
     label="Codex Revised Draft",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Revise the sprint draft to improve implementation sequencing, dependency handling, and verification rigor."
   ];
@@ -212,7 +212,7 @@ digraph Megaplan {
     shape=box,
     label="Gemini Revised Draft",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Revise the sprint draft to improve delivery predictability, risk mitigation, and validation completeness."
   ];
@@ -225,7 +225,7 @@ digraph Megaplan {
     shape=box,
     label="Claude Critique of Codex",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Critique the Codex revised draft for architecture, correctness, risk coverage, and execution quality."
   ];
@@ -234,7 +234,7 @@ digraph Megaplan {
     shape=box,
     label="Claude Critique of Gemini",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Critique the Gemini revised draft for architecture, correctness, risk coverage, and execution quality."
   ];
@@ -243,7 +243,7 @@ digraph Megaplan {
     shape=box,
     label="Codex Critique of Claude",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Critique the Claude revised draft for implementation viability, dependency realism, and testability."
   ];
@@ -252,7 +252,7 @@ digraph Megaplan {
     shape=box,
     label="Codex Critique of Gemini",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Critique the Gemini revised draft for implementation viability, dependency realism, and testability."
   ];
@@ -261,7 +261,7 @@ digraph Megaplan {
     shape=box,
     label="Gemini Critique of Claude",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Critique the Claude revised draft for delivery robustness, verification completeness, and operational risk."
   ];
@@ -270,7 +270,7 @@ digraph Megaplan {
     shape=box,
     label="Gemini Critique of Codex",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Critique the Codex revised draft for delivery robustness, verification completeness, and operational risk."
   ];
@@ -283,7 +283,7 @@ digraph Megaplan {
     shape=box,
     label="Compare Architectures",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Compare revised drafts and identify strongest architecture, sequencing, and dependency strategies."
   ];
@@ -292,7 +292,7 @@ digraph Megaplan {
     shape=box,
     label="Extract Best Ideas",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Extract the best concrete ideas and improvements from each revised draft for final merge."
   ];
@@ -301,7 +301,7 @@ digraph Megaplan {
     shape=box,
     label="Synthesize Critiques",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Synthesize all cross-model critiques into a prioritized edit list for final sprint assembly."
   ];
@@ -312,7 +312,7 @@ digraph Megaplan {
     shape=box,
     label="Write Merge Notes",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Write merge notes describing what to keep, change, and reject from each revised draft before final composition."
   ];
@@ -321,7 +321,7 @@ digraph Megaplan {
     shape=box,
     label="Write Final Sprint",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Write the final production-ready sprint plan with explicit milestones, DoD, verification checklist, risks, and fallback strategies."
   ];

@@ -21,8 +21,8 @@ Run the following fixture matrix through the strict mode of `conformance/run-all
 
 | Signed-in runtime | Model | Generation fixtures | Coding-agent fixtures |
 | --- | --- | --- | --- |
-| Codex | `gpt-6-astra` | All eight in `07-models/18-gpt-6-astra` | Both in `08-coding-agent/02-gpt-5-3-codex`, parameterized with `gpt-6-astra` for signed-in runs |
-| Claude Code | `claude-sonnet-5-5` | All eight in `07-models/14-claude-sonnet-5`, parameterized with `claude-sonnet-5-5` for signed-in runs | Both in `08-coding-agent/04-claude-sonnet-5`, parameterized with `claude-sonnet-5-5` for signed-in runs |
+| Codex | `gpt-6-astra` | All eight in `07-models/18-gpt-6-astra` | Both in `08-coding-agent/02-gpt-6-astra`, parameterized with `gpt-6-astra` for signed-in runs |
+| Claude Code | `claude-sonnet-5-5` | All eight in `07-models/14-claude-sonnet-5-5`, parameterized with `claude-sonnet-5-5` for signed-in runs | Both in `08-coding-agent/04-claude-sonnet-5-5`, parameterized with `claude-sonnet-5-5` for signed-in runs |
 
 The signed-in run must report **10 passed per provider, zero failures, zero skips**, with live fkyeah stage outcomes and fixture assertions. Also run a mixed graph with one Codex stage and one Claude stage to verify routing under the same invocation. The extended suite adds three checks for native thread reuse and turn limits and an Antigravity ACP workspace-edit case.
 

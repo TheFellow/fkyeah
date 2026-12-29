@@ -887,7 +887,7 @@ type AnthropicAdapter(apiKey: string, ?httpClient: HttpClient, ?apiBaseUrl: stri
     let buildBody (request: Request) (stream: bool) =
         let model =
             if request.Model = "" then
-                "claude-sonnet-5"
+                ModelCatalog.Defaults.Anthropic
             else
                 request.Model
 
@@ -1182,7 +1182,7 @@ type AnthropicAdapter(apiKey: string, ?httpClient: HttpClient, ?apiBaseUrl: stri
         member this.Complete(request: Request) =
             let model =
                 if request.Model = "" then
-                    "claude-sonnet-5"
+                    ModelCatalog.Defaults.Anthropic
                 else
                     request.Model
 
@@ -1198,7 +1198,7 @@ type AnthropicAdapter(apiKey: string, ?httpClient: HttpClient, ?apiBaseUrl: stri
         member this.Stream(request: Request) =
             let model =
                 if request.Model = "" then
-                    "claude-sonnet-5"
+                    ModelCatalog.Defaults.Anthropic
                 else
                     request.Model
 
@@ -1511,7 +1511,11 @@ type OpenAIAdapter(apiKey: string, ?httpClient: HttpClient, ?responsesBaseUrl: s
                 baseUrl.TrimEnd('/') + "/embeddings")
 
     let buildBody (request: Request) (stream: bool) =
-        let model = if request.Model = "" then "gpt-4o" else request.Model
+        let model =
+            if request.Model = "" then
+                ModelCatalog.Defaults.OpenAI
+            else
+                request.Model
 
         let instructions =
             request.Messages
@@ -1727,7 +1731,12 @@ type OpenAIAdapter(apiKey: string, ?httpClient: HttpClient, ?responsesBaseUrl: s
         member _.SupportsToolChoice() = true
 
         member this.Complete(request: Request) =
-            let model = if request.Model = "" then "gpt-4o" else request.Model
+            let model =
+                if request.Model = "" then
+                    ModelCatalog.Defaults.OpenAI
+                else
+                    request.Model
+
             let httpReq = this.BuildHttpRequest(request, false)
             let httpResp, respBody = HttpAdapterHelpers.sendAndReadString client request httpReq
 
@@ -1738,7 +1747,11 @@ type OpenAIAdapter(apiKey: string, ?httpClient: HttpClient, ?responsesBaseUrl: s
             HttpAdapterHelpers.responseFromOpenAI model respBody httpResp
 
         member this.Stream(request: Request) =
-            let model = if request.Model = "" then "gpt-4o" else request.Model
+            let model =
+                if request.Model = "" then
+                    ModelCatalog.Defaults.OpenAI
+                else
+                    request.Model
 
             seq {
                 let httpReq = this.BuildHttpRequest(request, true)
@@ -2579,7 +2592,7 @@ type GeminiAdapter(apiKey: string, ?httpClient: HttpClient, ?apiBaseUrl: string)
         member _.Complete(request: Request) =
             let model =
                 if request.Model = "" then
-                    "gemini-2.5-flash-preview-05-20"
+                    ModelCatalog.Defaults.Gemini
                 else
                     request.Model
 
@@ -2597,7 +2610,7 @@ type GeminiAdapter(apiKey: string, ?httpClient: HttpClient, ?apiBaseUrl: string)
         member _.Stream(request: Request) =
             let model =
                 if request.Model = "" then
-                    "gemini-2.5-flash-preview-05-20"
+                    ModelCatalog.Defaults.Gemini
                 else
                     request.Model
 

@@ -26,7 +26,7 @@ digraph SemportThematic {
     shape=box,
     label="Plan Themes (GPT-5.2)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     auto_status=true,
     prompt="Use tools to inspect $source_ref and $target_module. Propose thematic sections and a concrete markdown checklist for semantic porting. Create a numbered artifact `.ai/semport/$target_name/plan-gpt-NNN.md` where NNN is next zero-padded index (scan existing plan-gpt-*.md, max+1, start 001). If .ai/semport/$target_name/thematic-spec.md already exists, UPDATE it in-place and preserve completed items; do not rewrite from scratch. Consume .ai/semport/$target_name/validation-feedback.md and fold its failures/gaps into checklist updates. Output concise rationale and what changed."
@@ -36,7 +36,7 @@ digraph SemportThematic {
     shape=box,
     label="Plan Themes (Opus-4.6)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Use tools to inspect $source_ref and $target_module. Propose thematic sections and a concrete markdown checklist for semantic porting. Create a numbered artifact `.ai/semport/$target_name/plan-opus-NNN.md` where NNN is next zero-padded index (scan existing plan-opus-*.md, max+1, start 001). If .ai/semport/$target_name/thematic-spec.md already exists, UPDATE it in-place and preserve completed items; do not rewrite from scratch. Consume .ai/semport/$target_name/validation-feedback.md and fold its failures/gaps into checklist updates. Output concise rationale and what changed."
@@ -46,7 +46,7 @@ digraph SemportThematic {
     shape=box,
     label="Plan Themes (Gemini 3.1 Pro)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     auto_status=true,
     prompt="Use tools to inspect $source_ref and $target_module. Propose thematic sections and a concrete markdown checklist for semantic porting. Create a numbered artifact `.ai/semport/$target_name/plan-gemini-NNN.md` where NNN is next zero-padded index (scan existing plan-gemini-*.md, max+1, start 001). If .ai/semport/$target_name/thematic-spec.md already exists, UPDATE it in-place and preserve completed items; do not rewrite from scratch. Consume .ai/semport/$target_name/validation-feedback.md and fold its failures/gaps into checklist updates. Output concise rationale and what changed."
@@ -58,7 +58,7 @@ digraph SemportThematic {
     shape=box,
     label="Consolidate Plan Into Spec (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Using parallel planner outputs and repository inspection via tools, consolidate into .ai/semport/$target_name/thematic-spec.md. Also write snapshot `.ai/semport/$target_name/thematic-spec-NNN.md` where NNN is next zero-padded index (scan thematic-spec-*.md, max+1, start 001). Maintain one authoritative checklist with explicit [ ] and [x] items grouped by theme. Keep completed checks intact. Add a short 'Next implementation target' section naming exactly one checklist slice to implement next."
@@ -68,7 +68,7 @@ digraph SemportThematic {
     shape=box,
     label="Implement Next Checklist Slice (GPT-5.3 Codex)",
     llm_provider="openai",
-    llm_model="gpt-5.3-codex",
+    llm_model="gpt-6-astra",
     reasoning_effort="high",
     auto_status=true,
     allow_partial=true,
@@ -87,7 +87,7 @@ digraph SemportThematic {
     shape=box,
     label="Validate (GPT-5.2)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     auto_status=true,
     prompt="Validate the latest implementation against .ai/semport/$target_name/thematic-spec.md and $source_ref by using tools. Report missing behavior, incomplete checklist claims, and concrete evidence commands/files. Write findings to numbered artifact `.ai/semport/$target_name/validation-gpt-NNN.md` where NNN is next zero-padded index (scan validation-gpt-*.md, max+1, start 001)."
@@ -97,7 +97,7 @@ digraph SemportThematic {
     shape=box,
     label="Validate (Opus-4.6)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Validate the latest implementation against .ai/semport/$target_name/thematic-spec.md and $source_ref by using tools. Report missing behavior, incomplete checklist claims, and concrete evidence commands/files. Write findings to numbered artifact `.ai/semport/$target_name/validation-opus-NNN.md` where NNN is next zero-padded index (scan validation-opus-*.md, max+1, start 001)."
@@ -107,7 +107,7 @@ digraph SemportThematic {
     shape=box,
     label="Validate (Gemini 3.1 Pro)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     auto_status=true,
     prompt="Validate the latest implementation against .ai/semport/$target_name/thematic-spec.md and $source_ref by using tools. Report missing behavior, incomplete checklist claims, and concrete evidence commands/files. Write findings to numbered artifact `.ai/semport/$target_name/validation-gemini-NNN.md` where NNN is next zero-padded index (scan validation-gemini-*.md, max+1, start 001)."
@@ -119,7 +119,7 @@ digraph SemportThematic {
     shape=box,
     label="Consolidate Validation + Update Spec (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Consolidate validation outputs from all three validators. Write numbered consensus artifact `.ai/semport/$target_name/validation-consensus-NNN.md` where NNN is next zero-padded index (scan validation-consensus-*.md, max+1, start 001). Update .ai/semport/$target_name/validation-feedback.md with precise failure reasons and what to fix next. Then update .ai/semport/$target_name/thematic-spec.md in-place: keep truthful [x], revert any invalid completion to [ ], and add/refine checklist items based on discovered gaps. Do not rewrite whole file if it already exists."

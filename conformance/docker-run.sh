@@ -3,7 +3,7 @@
 # Usage:
 #   ./conformance/docker-run.sh                          # Full suite
 #   ./conformance/docker-run.sh 07-models                # One category
-#   ./conformance/docker-run.sh 07-models/01-claude-opus-4-6  # One model
+#   ./conformance/docker-run.sh 07-models/13-claude-opus-5-5  # One model
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

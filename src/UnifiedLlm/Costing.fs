@@ -261,7 +261,7 @@ module Costing =
                   Notes = notes @ accountingNotes }))
 
     let tryEstimateCostById (modelId: string) (estimate: CostEstimate) : DetailedCostBreakdown option =
-        ModelCatalog.tryResolveModel modelId
+        ModelCatalog.resolveForPricing modelId
         |> Option.bind (fun model -> tryEstimateCost model estimate)
 
     let calculateCost (model: ModelInfo) (usage: Usage) (cacheHit: bool) : CostBreakdown =
@@ -303,5 +303,5 @@ module Costing =
           CacheHit = cacheHit }
 
     let tryCalculateCostById (modelId: string) (usage: Usage) (cacheHit: bool) =
-        ModelCatalog.tryResolveModel modelId
+        ModelCatalog.resolveForPricing modelId
         |> Option.map (fun model -> calculateCost model usage cacheHit)

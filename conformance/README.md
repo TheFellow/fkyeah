@@ -1,6 +1,6 @@
 # Attractor Conformance Test Suite
 
-External black-box conformance tests for the `attractor` CLI binary. Categories 01-06 run in `--simulate` mode. Categories 07-08 support live API smoke tests with API keys. The signed-in run exercises a subset of those cases using Codex and Claude Code sessions.
+External black-box conformance tests for the `attractor` CLI binary. Categories 01-06 run in `--simulate` mode. Categories 07-08 support live API smoke tests with API keys. The signed-in run exercises a subset of those cases using Codex, Claude Code, and Antigravity sessions.
 
 ## Quick Start
 
@@ -15,7 +15,7 @@ External black-box conformance tests for the `attractor` CLI binary. Categories 
 ./conformance/run-all.sh 03-execution/04-tool-success
 
 # Run one model's tests
-./conformance/run-all.sh 07-models/13-claude-opus-4-8
+./conformance/run-all.sh 07-models/13-claude-opus-5-5
 ```
 
 ## Codex and Claude Code sign-in
@@ -28,7 +28,7 @@ ATTRACTOR_BIN="$PWD/src/Attractor.Cli/bin/Release/net11.0/Attractor.Cli" \
   ./conformance/run-all.sh --signed-in
 ```
 
-The full run expects 10 passes for Codex with `gpt-6-astra`, 10 passes for Claude Code with `claude-sonnet-5-5`, 10 passes for Antigravity with `gemini-helium`, one mixed-provider pipeline, three thread and turn-control cases, and one Antigravity workspace-edit case (35 total). Install Antigravity CLI and sign in with `agy acp --login` for the Google case. All three providers run all eight generation scenarios and both coding-agent scenarios. Because fixture names refer to their original API model, the runner substitutes the signed-in model pin in each temporary pipeline and checks provider, model, and auth metadata on completion. The Google signed-in cases also select the Gemini ACP preset.
+The full run expects 10 passes for Codex with `gpt-6-astra`, 10 passes for Claude Code with `claude-sonnet-5-5`, 10 passes for Antigravity with `gemini-helium`, one mixed-provider pipeline, three thread and turn-control cases, and one Antigravity workspace-edit case (35 total). Install Antigravity CLI and sign in with `agy acp --login` for the Google case. All three providers run all eight generation scenarios and both coding-agent scenarios. The runner pins each temporary pipeline to the selected signed-in model and checks its provider, model, and authentication metadata on completion. The Google signed-in cases also select the Gemini ACP preset.
 
 Append `codex`, `claude`, `mixed`, `controls`, or `gemini` to rerun just that group. Skips and missing scenarios fail the run. The runner unsets API keys and alternate credential overrides and invokes fkyeah with automatic authentication. `CONFORMANCE_TIMEOUT_SIGNED_IN` sets the per-case timeout in seconds, with a default of 300.
 
@@ -46,10 +46,10 @@ The Docker container pins all language runtimes for reproducible runs.
 ./conformance/docker-run.sh 07-models
 
 # Run one model's tests
-./conformance/docker-run.sh 07-models/13-claude-opus-4-8
+./conformance/docker-run.sh 07-models/13-claude-opus-5-5
 
 # Run a single scenario across one model
-./conformance/docker-run.sh 07-models/03-gpt-5-2/05-c-sum-integers
+./conformance/docker-run.sh 07-models/18-gpt-6-astra/05-c-sum-integers
 ```
 
 API keys are forwarded automatically from the host environment.
@@ -81,62 +81,21 @@ conformance/
   04-context/         # 6 tests — context propagation and edge conditions
   05-parallel/        # 2 tests — fan-out/fan-in
   06-artifacts/       # 5 tests — manifest, checkpoint, stage files, outcomes
-  07-models/          # 144 tests — model matrix using codergen + tool extract/run
-  08-coding-agent/    # 6 tests — live coding-agent tests (real file I/O via shape=tab)
-    extract-run.sh    # Shared code extractor for all model tests
-    01-claude-opus-4-6/
-      01-python-fizzbuzz/
-      02-javascript-fibonacci/
-      03-go-reverse-string/
-      04-ruby-factorial/
-      05-c-sum-integers/
-      06-bash-prime-checker/
-      07-python-temp-converter/
-      08-python-multi-file/
-    02-claude-sonnet-4-6/
-      ...  (same 8 scenarios)
-    03-claude-sonnet-4-5/
-    04-gpt-5-2/
-    05-gpt-5-1-codex-mini/
-    06-gpt-5-2-codex/
-    07-gemini-3.1-pro-preview/
-    08-gemini-3-flash-preview/
-    09-gpt-5-3-codex/
-    10-gpt-5-4/
-    11-claude-opus-4-7/
-    12-gpt-5-5/
-    13-claude-opus-4-8/
-    14-claude-sonnet-5/
-    15-gpt-5-6-sol/
-    16-gpt-5-6-terra/
-    17-gpt-5-6-luna/
-    18-gpt-6-astra/
+  07-models/          # 40 generation and execution cases, eight per model
+  08-coding-agent/    # Eight coding-agent cases, two per model
 ```
 
 ## Test Matrix (07-models)
 
-Every model proves it can generate working software in every language/scenario:
+| Model | API credential |
+|-------|----------------|
+| claude-opus-5-5 | `ANTHROPIC_API_KEY` |
+| claude-sonnet-5-5 | `ANTHROPIC_API_KEY` |
+| gpt-5.6-luna | `OPENAI_API_KEY` |
+| gpt-6-astra | `OPENAI_API_KEY` |
+| gemini-3.5-flash-lite | `GEMINI_API_KEY` |
 
-| Model | Provider | API Key |
-|-------|----------|---------|
-| claude-opus-4-6 | Anthropic | `ANTHROPIC_API_KEY` |
-| claude-sonnet-4-6 | Anthropic | `ANTHROPIC_API_KEY` |
-| claude-sonnet-4-5 | Anthropic | `ANTHROPIC_API_KEY` |
-| gpt-5.2 | OpenAI | `OPENAI_API_KEY` |
-| gpt-5.1-codex-mini | OpenAI | `OPENAI_API_KEY` |
-| gpt-5.2-codex | OpenAI | `OPENAI_API_KEY` |
-| gemini-3.1-pro-preview | Gemini | `GEMINI_API_KEY` |
-| gemini-3-flash-preview | Gemini | `GEMINI_API_KEY` |
-| gpt-5.3-codex | OpenAI | `OPENAI_API_KEY` |
-| gpt-5.4 | OpenAI | `OPENAI_API_KEY` |
-| claude-opus-4-7 | Anthropic | `ANTHROPIC_API_KEY` |
-| gpt-5.5 | OpenAI | `OPENAI_API_KEY` |
-| claude-opus-4-8 | Anthropic | `ANTHROPIC_API_KEY` |
-| claude-sonnet-5 | Anthropic | `ANTHROPIC_API_KEY` |
-| gpt-5.6-sol | OpenAI | `OPENAI_API_KEY` |
-| gpt-5.6-terra | OpenAI | `OPENAI_API_KEY` |
-| gpt-5.6-luna | OpenAI | `OPENAI_API_KEY` |
-| gpt-6-astra | OpenAI | `OPENAI_API_KEY` |
+The active matrix uses models that returned the requested model on the signed-in validation account, plus Gemini Flash-Lite verified through the HTTP API. Account access and API quota vary. The catalog retains exact API pins for models still offered by their provider. Retired catalog entries have historical pricing for recorded runs. These include Claude Sonnet 4.5, GPT-5.1 Codex Mini, GPT-5.2 Codex, GPT-5 Mini and Nano, and Gemini 3.1 Flash-Lite Preview. Google now redirects Gemini 2.5 Pro and Flash requests to other models, so both original IDs are also historical. [Anthropic model status](https://platform.claude.com/docs/en/about-claude/model-deprecations) · [OpenAI shutdown dates](https://developers.openai.com/api/docs/deprecations) · [Gemini deprecations](https://aistudio.google.com/docs/deprecations)
 
 | Scenario | Language | Problem | Expected Output |
 |----------|----------|---------|-----------------|
@@ -191,7 +150,7 @@ pass "my test description"
 
 ## Regenerating the Model Matrix
 
-To regenerate all 144 model tests from the template:
+To regenerate all 40 model tests from the template:
 
 ```bash
 cd conformance/07-models
