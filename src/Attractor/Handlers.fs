@@ -438,8 +438,7 @@ module Handlers =
             match knownModel with
             | Some info -> info.Id
             | None when requested <> "" -> requested
-            | None when provider = "openai" -> "gpt-6-astra"
-            | None -> "claude-sonnet-5-5"
+            | None -> ModelCatalog.Defaults.forProvider provider
 
         provider, model
 
@@ -454,7 +453,7 @@ module Handlers =
                     let requested = requestedModel node graph
 
                     let attributes =
-                        if requested = "" && provider <> "openai" then
+                        if requested = "" && provider <> "openai" && provider <> "gemini" then
                             node.Attributes
                         else
                             node.Attributes |> Map.add "llm_model" (AttrValue.String model)
@@ -712,7 +711,11 @@ module Handlers =
                         node.LlmModel
                     else
                         let graphModel = graph.GetGraphAttrString("llm_model", "")
-                        if graphModel <> "" then graphModel else "claude-sonnet-5"
+
+                        if graphModel <> "" then
+                            graphModel
+                        else
+                            ModelCatalog.Defaults.forProvider node.LlmProvider
 
                 let providerId =
                     if node.LlmProvider <> "" then

@@ -19,7 +19,7 @@ digraph SprintExec {
     shape=box,
     label="Find Next Sprint",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Identify the next non-completed sprint in .ai/ledger.tsv and summarize the target sprint ID and why it is next."
   ];
@@ -34,7 +34,7 @@ digraph SprintExec {
     shape=box,
     label="Read Sprint",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Read the target sprint document under .ai/sprints/SPRINT-<id>.md and summarize requirements, DoD checklist status, and expected artifacts."
   ];
@@ -49,7 +49,7 @@ digraph SprintExec {
     shape=box,
     label="Implement Sprint",
     llm_provider="anthropic",
-    llm_model="claude-sonnet-4-6",
+    llm_model="claude-sonnet-5-5",
     reasoning_effort="high",
     fidelity="summary:high",
     prompt="Implement the sprint requirements end-to-end. If prior review/critique context exists, treat those findings as required fixes. Update the sprint doc checklist as work is completed, and provide a concrete summary of changes and validation evidence."
@@ -65,7 +65,7 @@ digraph SprintExec {
     shape=box,
     label="Commit Sprint Work",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Prepare and execute a clean commit for sprint implementation changes if there are staged/unstaged changes. If no changes are present, report that no commit was needed. Include commit hash in your summary."
   ];
@@ -76,7 +76,7 @@ digraph SprintExec {
     shape=box,
     label="Claude Review",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Review sprint execution thoroughly: sprint doc checklist completion, implementation correctness, and validation evidence. Return clear PASS/FAIL reasoning and required fixes."
   ];
@@ -85,7 +85,7 @@ digraph SprintExec {
     shape=box,
     label="Codex Review",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Review sprint execution for implementation quality, regression risk, and checklist completeness. Return clear PASS/FAIL reasoning and required fixes."
   ];
@@ -94,7 +94,7 @@ digraph SprintExec {
     shape=box,
     label="Gemini Review",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Review sprint execution for delivery robustness, test coverage, and checklist completeness. Return clear PASS/FAIL reasoning and required fixes."
   ];
@@ -107,7 +107,7 @@ digraph SprintExec {
     shape=box,
     label="Claude Critique of Codex Review",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Critique the Codex review for missing checks, weak evidence, or mistaken conclusions."
   ];
@@ -116,7 +116,7 @@ digraph SprintExec {
     shape=box,
     label="Claude Critique of Gemini Review",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Critique the Gemini review for missing checks, weak evidence, or mistaken conclusions."
   ];
@@ -125,7 +125,7 @@ digraph SprintExec {
     shape=box,
     label="Codex Critique of Claude Review",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Critique the Claude review for missing checks, weak evidence, or mistaken conclusions."
   ];
@@ -134,7 +134,7 @@ digraph SprintExec {
     shape=box,
     label="Codex Critique of Gemini Review",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Critique the Gemini review for missing checks, weak evidence, or mistaken conclusions."
   ];
@@ -143,7 +143,7 @@ digraph SprintExec {
     shape=box,
     label="Gemini Critique of Claude Review",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Critique the Claude review for missing checks, weak evidence, or mistaken conclusions."
   ];
@@ -152,7 +152,7 @@ digraph SprintExec {
     shape=box,
     label="Gemini Critique of Codex Review",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Critique the Codex review for missing checks, weak evidence, or mistaken conclusions."
   ];
@@ -163,7 +163,7 @@ digraph SprintExec {
     shape=box,
     label="Review Analysis",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     goal_gate=true,
     retry_target="ImplementSprint",
@@ -180,7 +180,7 @@ digraph SprintExec {
     shape=box,
     label="Failure Summary",
     llm_provider="anthropic",
-    llm_model="claude-sonnet-4-6",
+    llm_model="claude-sonnet-5-5",
     reasoning_effort="high",
     prompt="Summarize why sprint execution failed, what remains unresolved, and concrete next steps for recovery."
   ];

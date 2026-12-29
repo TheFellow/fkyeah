@@ -177,18 +177,18 @@ main() {
     if [[ "$filter" == --signed-in ]]; then
         if [[ "$provider" == all || "$provider" == codex ]]; then
             run_signed_in_group Codex 10 openai gpt-6-astra \
-                07-models/18-gpt-6-astra 08-coding-agent/02-gpt-5-3-codex
+                07-models/18-gpt-6-astra 08-coding-agent/02-gpt-6-astra
         fi
         if [[ "$provider" == all || "$provider" == claude ]]; then
             run_signed_in_group Claude 10 anthropic claude-sonnet-5-5 \
-                07-models/14-claude-sonnet-5 08-coding-agent/04-claude-sonnet-5
+                07-models/14-claude-sonnet-5-5 08-coding-agent/04-claude-sonnet-5-5
         fi
         if [[ "$provider" == all || "$provider" == mixed ]]; then
             run_signed_in_group "Codex and Claude" 1 "" "" signed-in/mixed
         fi
         if [[ "$provider" == all || "$provider" == gemini ]]; then
             run_signed_in_group "Antigravity" 10 gemini gemini-helium \
-                07-models/08-gemini-3-flash-preview 08-coding-agent/03-gemini-3-flash-preview
+                07-models/08-gemini-3-5-flash-lite 08-coding-agent/03-gemini-3-5-flash-lite
             run_signed_in_group "Antigravity controls" 1 "" "" signed-in/gemini
         fi
         if [[ "$provider" == all || "$provider" == controls ]]; then

@@ -55,7 +55,7 @@ module LiveApiHelpers =
     /// Default model for each provider.
     let modelFor (provider: string) =
         match provider with
-        | "anthropic" -> "claude-sonnet-4-5"
+        | "anthropic" -> "claude-sonnet-5-5"
         | "openai" -> "gpt-4o-mini"
         | "gemini" -> "gemini-3.5-flash-lite"
         | _ -> failwith (sprintf "Unknown provider: %s" provider)

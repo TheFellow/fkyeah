@@ -39,7 +39,7 @@ module LiveApiHelpers =
     /// Return the cheapest model string for a provider.
     let modelFor (provider: string) =
         match provider.ToLowerInvariant() with
-        | "anthropic" -> "claude-sonnet-4-5"
+        | "anthropic" -> "claude-sonnet-5-5"
         | "openai" -> "gpt-4o-mini"
         | "gemini" -> "gemini-3.5-flash-lite"
         | other -> failwithf "Unknown provider: %s" other

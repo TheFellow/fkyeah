@@ -11,7 +11,7 @@ digraph CedarSpecPort {
     target_test_file="Tests/CedarSpecSwiftTests/CedarSpecSwiftTests.swift",
     rankdir=LR,
     default_max_retry=12,
-    model_stylesheet="* { llm_provider: openai; llm_model: gpt-5.4; reasoning_effort: high; }"
+    model_stylesheet="* { llm_provider: openai; llm_model: gpt-6-astra; reasoning_effort: high; }"
   ];
 
   Start [shape=Mdiamond, label="Start"];
@@ -34,7 +34,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Plan implementation",
     llm_provider="openai",
-    llm_model="gpt-5.4",
+    llm_model="gpt-6-astra",
     reasoning_effort="high",
     auto_status=true,
     prompt="Read $planning_dir/reference-inventory.md and $planning_dir/validation-feedback.md, then update $planning_dir/implementation-spec.md in place. Preserve truthful completed [x] items, add/refine unchecked [ ] items, and set 'Next Slice' to exactly one implementation slice. The plan should drive work inside the current Swift package only."
@@ -46,7 +46,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Critique plan (Claude)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Critique $planning_dir/implementation-spec.md for scope mistakes, bad slice ordering, missing package structure decisions, and weak semantic mapping back to $source_ref. Write the result to $planning_dir/plan-critique-claude.md with concise findings and concrete fixes."
@@ -56,7 +56,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Critique plan (GPT-5.4)",
     llm_provider="openai",
-    llm_model="gpt-5.4",
+    llm_model="gpt-6-astra",
     reasoning_effort="high",
     auto_status=true,
     prompt="Critique $planning_dir/implementation-spec.md for weak verification criteria, missing tests, unclear public API choices, and any checklist items that cannot actually be proved by swift build/swift test. Write the result to $planning_dir/plan-critique-gpt.md with concise findings and concrete fixes."
@@ -66,7 +66,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Critique plan (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     auto_status=true,
     prompt="Critique $planning_dir/implementation-spec.md for missing semantic slices, poor port ordering, weak risk handling, and anything likely to break later Cedar coverage. Write the result to $planning_dir/plan-critique-gemini.md with concise findings and concrete fixes."
@@ -78,7 +78,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Merge plan reviews",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     retry_target="Postmortem",
     auto_status=true,
@@ -89,7 +89,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Implement next slice",
     llm_provider="openai",
-    llm_model="gpt-5.4",
+    llm_model="gpt-6-astra",
     reasoning_effort="high",
     auto_status=true,
     allow_partial=true,
@@ -108,7 +108,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Review (Claude)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Review the current package for semantic correctness against $planning_dir/implementation-spec.md, $planning_dir/reference-inventory.md, and $source_ref. Write findings to $planning_dir/review-claude.md with concrete wrong behaviors, missing semantics, and any false [x] checklist claims."
@@ -118,7 +118,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Review (GPT-5.4)",
     llm_provider="openai",
-    llm_model="gpt-5.4",
+    llm_model="gpt-6-astra",
     reasoning_effort="high",
     auto_status=true,
     prompt="Review the current package specifically for verification quality, test coverage, assertion quality, build/test sufficiency, and any unvalidated claims in $planning_dir/implementation-spec.md. Write findings to $planning_dir/review-gpt.md."
@@ -128,7 +128,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Review (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     auto_status=true,
     prompt="Review the current package for API shape, decomposition, extensibility, semantic coverage gaps, and whether the current slice is a good stepping stone for the next Cedar semantic slices. Write findings to $planning_dir/review-gemini.md."
@@ -142,7 +142,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Critique reviews (Claude)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Critique $planning_dir/review-gpt.md and $planning_dir/review-gemini.md for overreach, weak evidence, contradictory guidance, or missed high-risk issues. Write the result to $planning_dir/review-critique-claude.md."
@@ -152,7 +152,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Critique reviews (GPT-5.4)",
     llm_provider="openai",
-    llm_model="gpt-5.4",
+    llm_model="gpt-6-astra",
     reasoning_effort="high",
     auto_status=true,
     prompt="Critique $planning_dir/review-claude.md and $planning_dir/review-gemini.md for overreach, weak evidence, contradictory guidance, or missed high-risk issues. Write the result to $planning_dir/review-critique-gpt.md."
@@ -162,7 +162,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Critique reviews (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3.1-pro-preview-customtools",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     auto_status=true,
     prompt="Critique $planning_dir/review-claude.md and $planning_dir/review-gpt.md for overreach, weak evidence, contradictory guidance, or missed high-risk issues. Write the result to $planning_dir/review-critique-gemini.md."
@@ -174,7 +174,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Merge review verdict",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     goal_gate=true,
     retry_target="Postmortem",
@@ -191,7 +191,7 @@ digraph CedarSpecPort {
     shape=box,
     label="Retry postmortem",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     auto_status=true,
     prompt="Write a concise retry postmortem into $planning_dir/postmortem.md covering what is implemented, why the last loop did not pass, and the best next recovery step before the next retry."

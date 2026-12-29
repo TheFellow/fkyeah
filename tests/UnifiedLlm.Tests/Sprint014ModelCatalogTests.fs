@@ -22,7 +22,7 @@ let ``resolveModel finds newly added models and aliases`` () =
     let opus1m = ModelCatalog.resolveModel "opus-1m"
     let opus48Explicit1m = ModelCatalog.resolveModel "claude-opus-4-8[1m]"
     let haiku = ModelCatalog.resolveModel "claude-haiku-4-5"
-    let geminiFlash = ModelCatalog.resolveModel "gemini-2.5-flash"
+    let geminiFlash = ModelCatalog.resolveModel "gemini-3.5-flash-lite"
 
     Assert.True(gptPro.IsSome)
     Assert.Equal(70.0, gptPro.Value.InputCostPerMillion)
@@ -56,7 +56,7 @@ let ``resolveModel finds newly added models and aliases`` () =
     Assert.Equal(6.0, gpt56Luna.Value.OutputCostPerMillion)
 
     Assert.True(opus1m.IsSome)
-    Assert.Equal("claude-opus-4-8", opus1m.Value.Id)
+    Assert.Equal("claude-opus-5-5", opus1m.Value.Id)
     Assert.Equal(1000000, opus1m.Value.ContextWindow)
     Assert.Equal(Some "claude-opus-4-8", opus48Explicit1m |> Option.map _.Id)
 
@@ -138,9 +138,9 @@ let ``resolveModel returns Claude Sonnet 5 catalog metadata and aliases`` () =
     Assert.True(sonnet.Value.SupportsTools)
     Assert.True(sonnet.Value.SupportsReasoning)
     Assert.True(sonnet.Value.SupportsVision)
-    Assert.Equal(Some "claude-sonnet-5", sonnetFamilyAlias |> Option.map _.Id)
-    Assert.Equal(Some "claude-sonnet-5", sonnet1mAlias |> Option.map _.Id)
-    Assert.Equal(Some "claude-sonnet-5", latestSonnetAlias |> Option.map _.Id)
+    Assert.Equal(Some "claude-sonnet-5-5", sonnetFamilyAlias |> Option.map _.Id)
+    Assert.Equal(Some "claude-sonnet-5-5", sonnet1mAlias |> Option.map _.Id)
+    Assert.Equal(Some "claude-sonnet-5-5", latestSonnetAlias |> Option.map _.Id)
 
 [<Fact>]
 let ``catalog remains limited to anthropic openai and gemini providers`` () =

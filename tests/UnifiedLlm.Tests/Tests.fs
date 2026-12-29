@@ -135,7 +135,8 @@ module CoreInfrastructure =
         Assert.Equal(11, anthropicModels.Length)
         Assert.True(anthropicModels |> List.forall (fun m -> m.Provider = "anthropic"))
         let openaiModels = ModelCatalog.listModelsByProvider "openai"
-        Assert.Equal(14, openaiModels.Length)
+        Assert.Contains(openaiModels, fun model -> model.Id = "gpt-6-astra")
+        Assert.DoesNotContain(openaiModels, fun model -> model.Id = "gpt-5-nano")
 
 // ============================================================
 // 8.2 Provider Adapters Tests
@@ -1850,7 +1851,7 @@ module Sprint004Coverage =
         Assert.True(ModelCatalog.getLatestModel("anthropic").IsSome)
         Assert.True(ModelCatalog.getLatestModel("openai").IsSome)
         Assert.True(ModelCatalog.getLatestModel("gemini").IsSome)
-        Assert.Equal("gemini-3.1-pro-preview", ModelCatalog.getLatestModel("gemini").Value.Id)
+        Assert.Equal("gemini-3.5-flash-lite", ModelCatalog.getLatestModel("gemini").Value.Id)
 
     [<Fact>]
     let ``ToolResultData supports image payload fields`` () =

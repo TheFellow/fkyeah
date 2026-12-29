@@ -16,7 +16,7 @@ digraph ConsensusTask {
     shape=box,
     label="Refine DoD Gate",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Refine the definition-of-done requirements for the current task and identify missing acceptance criteria."
   ];
@@ -25,7 +25,7 @@ digraph ConsensusTask {
     shape=box,
     label="Refine DoD (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Propose a complete DoD draft and assumptions for this task."
   ];
@@ -34,7 +34,7 @@ digraph ConsensusTask {
     shape=box,
     label="Refine DoD (GPT-5.2)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Propose a complete DoD draft with measurable verification criteria."
   ];
@@ -43,7 +43,7 @@ digraph ConsensusTask {
     shape=box,
     label="Refine DoD (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Propose a complete DoD draft with risk-based prioritization."
   ];
@@ -52,7 +52,7 @@ digraph ConsensusTask {
     shape=box,
     label="Consolidate DoD",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Merge DoD drafts into a single final DoD."
   ];
@@ -61,7 +61,7 @@ digraph ConsensusTask {
     shape=box,
     label="Plan (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Create an implementation plan from the consolidated DoD."
   ];
@@ -70,7 +70,7 @@ digraph ConsensusTask {
     shape=box,
     label="Plan (GPT-5.2)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Create an implementation plan from the consolidated DoD."
   ];
@@ -79,7 +79,7 @@ digraph ConsensusTask {
     shape=box,
     label="Plan (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Create an implementation plan from the consolidated DoD."
   ];
@@ -88,7 +88,7 @@ digraph ConsensusTask {
     shape=box,
     label="Debate and Consolidate Plans",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Synthesize the three plans into one final execution plan."
   ];
@@ -97,7 +97,7 @@ digraph ConsensusTask {
     shape=box,
     label="Implement",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     allow_partial=true,
     prompt="Execute the final plan and summarize what was implemented."
@@ -107,7 +107,7 @@ digraph ConsensusTask {
     shape=box,
     label="Verify Outputs",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Verify outputs against DoD and summarize evidence."
   ];
@@ -116,7 +116,7 @@ digraph ConsensusTask {
     shape=box,
     label="Review (Gemini)",
     llm_provider="gemini",
-    llm_model="gemini-3-flash-preview",
+    llm_model="gemini-3.5-flash-lite",
     reasoning_effort="high",
     prompt="Review implementation and verification evidence."
   ];
@@ -125,7 +125,7 @@ digraph ConsensusTask {
     shape=box,
     label="Review (GPT-5.2)",
     llm_provider="openai",
-    llm_model="gpt-5.2",
+    llm_model="gpt-5.6-luna",
     reasoning_effort="high",
     prompt="Review implementation and verification evidence."
   ];
@@ -134,7 +134,7 @@ digraph ConsensusTask {
     shape=box,
     label="Review (Opus)",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Review implementation and verification evidence."
   ];
@@ -143,7 +143,7 @@ digraph ConsensusTask {
     shape=box,
     label="Review Consensus",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     max_retries=1,
     retry_target="Implement",
@@ -154,7 +154,7 @@ digraph ConsensusTask {
     shape=box,
     label="Postmortem",
     llm_provider="anthropic",
-    llm_model="claude-opus-4-6",
+    llm_model="claude-opus-5-5",
     reasoning_effort="high",
     prompt="Write a postmortem describing why consensus failed and what should change in the next loop."
   ];

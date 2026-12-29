@@ -3,6 +3,23 @@ namespace UnifiedLlm
 /// Built-in catalog of known models.
 module ModelCatalog =
 
+    /// Pinned defaults for generation and coding when the caller omits a model.
+    module Defaults =
+        [<Literal>]
+        let OpenAI = "gpt-6-astra"
+
+        [<Literal>]
+        let Anthropic = "claude-sonnet-5-5"
+
+        [<Literal>]
+        let Gemini = "gemini-3.5-flash-lite"
+
+        let forProvider (provider: string) =
+            match provider.Trim().ToLowerInvariant() with
+            | "openai" -> OpenAI
+            | "gemini" -> Gemini
+            | _ -> Anthropic
+
     /// Get model info by exact ID. Returns None if unknown.
     let getModelInfo (modelId: string) : ModelInfo option =
         ModelCatalogData.models |> List.tryFind (fun model -> model.Id = modelId)
@@ -21,7 +38,7 @@ module ModelCatalog =
     let getPricing (modelId: string) : ModelPricing option =
         ModelCatalogData.pricingByModel |> Map.tryFind modelId
 
-    /// Return the latest/highest-capability default model for a provider.
+    /// Return the preferred catalog model for a provider.
     let getLatestModel (provider: string) : ModelInfo option =
         let normalized = provider.Trim().ToLowerInvariant()
 
@@ -56,6 +73,12 @@ module ModelCatalog =
 
     let tryResolveModel (modelId: string) : ModelInfo option = resolveModel modelId
 
-    /// Resolve pricing by exact model ID or alias.
+    let internal resolveForPricing (modelId: string) =
+        resolveModel modelId
+        |> Option.orElseWith (fun () ->
+            ModelCatalogData.historicalModels
+            |> List.tryFind (fun model -> model.Id = modelId))
+
+    /// Resolve pricing by exact model ID or active alias, including historical model IDs.
     let resolvePricing (modelId: string) : ModelPricing option =
-        resolveModel modelId |> Option.bind (fun model -> getPricing model.Id)
+        resolveForPricing modelId |> Option.bind (fun model -> getPricing model.Id)

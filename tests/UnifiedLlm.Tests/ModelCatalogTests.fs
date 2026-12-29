@@ -48,12 +48,13 @@ module ModelCatalogSprint007 =
                     RequiresReasoning = true }
 
         Assert.True(model.IsSome)
-        Assert.Equal("claude-opus-4-8", model.Value.Id)
+        Assert.Equal("claude-opus-5-5", model.Value.Id)
 
     [<Fact>]
     let ``findModels and resolveModel return expected catalog entries`` () =
         let allModels = ModelCatalog.findModels CapabilityRequirement.none
-        Assert.Equal(32, allModels.Length)
+        Assert.DoesNotContain(allModels, fun model -> model.Id = "claude-sonnet-4-5")
+        Assert.Contains(allModels, fun model -> model.Id = "gemini-3.5-flash-lite")
 
         let alias = ModelCatalog.resolveModel "claude-opus"
         let sonnetAlias = ModelCatalog.resolveModel "claude-sonnet"
@@ -63,13 +64,33 @@ module ModelCatalogSprint007 =
         let exact = ModelCatalog.resolveModel "claude-opus-4-6"
         let missing = ModelCatalog.resolveModel "unknown-model-xyz"
 
-        Assert.Equal(Some "claude-opus-4-8", alias |> Option.map (fun model -> model.Id))
-        Assert.Equal(Some "claude-sonnet-5", sonnetAlias |> Option.map (fun model -> model.Id))
-        Assert.Equal(Some "claude-sonnet-5", sonnetLatest |> Option.map (fun model -> model.Id))
+        Assert.Equal(Some "claude-opus-5-5", alias |> Option.map (fun model -> model.Id))
+        Assert.Equal(Some "claude-sonnet-5-5", sonnetAlias |> Option.map (fun model -> model.Id))
+        Assert.Equal(Some "claude-sonnet-5-5", sonnetLatest |> Option.map (fun model -> model.Id))
         Assert.Equal(Some "claude-sonnet-5-5", sonnet55 |> Option.map (fun model -> model.Id))
         Assert.Equal(Some "gpt-6-astra", latestOpenAI |> Option.map (fun model -> model.Id))
         Assert.Equal(Some "claude-opus-4-6", exact |> Option.map (fun model -> model.Id))
         Assert.Equal(None, missing)
+
+    [<Fact>]
+    let ``every advertised alias resolves to its advertised model`` () =
+        for model in ModelCatalog.listModels () do
+            for alias in model.Aliases do
+                Assert.Equal(Some model.Id, ModelCatalog.resolveModel alias |> Option.map _.Id)
+
+    [<Fact>]
+    let ``retired models keep historical pricing and leave model selection`` () =
+        for model in
+            [ "claude-sonnet-4-5"
+              "gpt-5.1-codex-mini"
+              "gpt-5.2-codex"
+              "gpt-5-mini"
+              "gpt-5-nano"
+              "gemini-3.1-flash-lite-preview"
+              "gemini-2.5-pro"
+              "gemini-2.5-flash" ] do
+            Assert.True((ModelCatalog.resolveModel model).IsNone)
+            Assert.True((ModelCatalog.resolvePricing model).IsSome)
 
     [<Fact>]
     let ``findModel returns None for unknown providers`` () =

@@ -55,7 +55,7 @@ type LlmBackend(llmClient: Client) =
                     if node.LlmModel <> "" then
                         node.LlmModel
                     else
-                        "claude-sonnet-5"
+                        ModelCatalog.Defaults.forProvider node.LlmProvider
 
                 let provider =
                     if node.LlmProvider <> "" then
@@ -353,8 +353,8 @@ let printSchema () =
 #                                  Selectors: * (universal), box (shape), .class, #id
 #                                  Properties: llm_model, llm_provider, reasoning_effort
 #                                  Specificity: * < shape < .class < #id
-#                                  Example: "* { llm_model: claude-sonnet-5; }
-#                                            .critical { llm_model: claude-opus-4-8; }"
+#                                  Example: "* { llm_model: claude-sonnet-5-5; }
+#                                            .critical { llm_model: claude-opus-5-5; }"
 #   default_fidelity     String    Default context fidelity mode for all nodes.
 #                                  Values: full | truncate | compact |
 #                                          summary:low | summary:medium | summary:high
@@ -397,7 +397,7 @@ let printSchema () =
 #   thread_id          String    Session reuse key (used with fidelity=full).
 #   fresh_session      Boolean   Generate unique thread_id per invocation (ignores thread_id).
 #   timeout            Duration  Max execution time. Quote for Graphviz compat: "500ms", "10s", "5m", "1h", "1d"
-#   llm_model          String    LLM model override (e.g. "claude-opus-4-8").
+#   llm_model          String    LLM model override (e.g. "claude-opus-5-5").
 #   llm_provider       String    LLM provider override (e.g. "anthropic").
 #   reasoning_effort   String    Reasoning depth: low | medium | high (default: high)
 #   auto_status        Boolean   Auto-generate SUCCESS if handler writes no status.
@@ -546,7 +546,7 @@ digraph code_review {
     graph [
         goal="Implement and review a new feature",
         label="Code Review Pipeline",
-        model_stylesheet="* { llm_model: claude-sonnet-5; } .critical { llm_model: claude-opus-4-8; }",
+        model_stylesheet="* { llm_model: claude-sonnet-5-5; } .critical { llm_model: claude-opus-5-5; }",
         default_max_retry=3
     ]
 
@@ -602,7 +602,12 @@ digraph code_review {
 let printModels () =
     let models = ModelCatalog.listModels ()
     let byProvider = models |> List.groupBy (fun m -> m.Provider) |> List.sortBy fst
-    printfn "Known models for llm_model= (use either the canonical ID or any alias):"
+    printfn "Models verified with CLI account sign-in (availability depends on your account):"
+    printfn "  Codex        %s, gpt-5.6-luna" ModelCatalog.Defaults.OpenAI
+    printfn "  Claude Code  %s, claude-opus-5-5" ModelCatalog.Defaults.Anthropic
+    printfn "  Antigravity  gemini-helium (acp_preset=gemini)"
+    printfn ""
+    printfn "Known API models for llm_model= (canonical ID or alias):"
     printfn ""
 
     for (provider, list) in byProvider do
@@ -619,8 +624,8 @@ let printModels () =
         printfn ""
 
     printfn "Reference in DOT:"
-    printfn "  node_id [shape=box, llm_model=\"claude-sonnet-5\"]"
-    printfn "  model_stylesheet=\"* { llm_model: gpt-5.6; } .planner { llm_model: claude-opus-4-7; }\""
+    printfn "  node_id [shape=box, llm_model=\"claude-sonnet-5-5\"]"
+    printfn "  model_stylesheet=\"* { llm_model: gpt-6-astra; } .planner { llm_model: claude-opus-5-5; }\""
 
 // ============================================================================
 // Core CLI logic

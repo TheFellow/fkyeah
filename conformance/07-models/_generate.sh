@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _generate.sh — Generate the 18x8 model × scenario test matrix
+# _generate.sh — Generate the 5x8 model × scenario test matrix
 # Run once from the 07-models/ directory, then optionally delete this script.
 set -euo pipefail
 
@@ -9,22 +9,9 @@ cd "$SCRIPT_DIR"
 # ── Models ─────────────────────────────────────────────────────────
 # Format: "num|model_id|graph_slug|api_key_var"
 MODELS=(
-    "01|claude-opus-4-6|claude_opus|ANTHROPIC_API_KEY"
-    "02|claude-sonnet-4-6|claude_sonnet_4_6|ANTHROPIC_API_KEY"
-    "03|claude-sonnet-4-5|claude_sonnet|ANTHROPIC_API_KEY"
-    "04|gpt-5.2|gpt_5_2|OPENAI_API_KEY"
-    "05|gpt-5.1-codex-mini|gpt_5_1_codex_mini|OPENAI_API_KEY"
-    "06|gpt-5.2-codex|gpt_5_2_codex|OPENAI_API_KEY"
-    "07|gemini-3.1-pro-preview|gemini_3_1_pro|GEMINI_API_KEY"
-    "08|gemini-3-flash-preview|gemini_3_flash|GEMINI_API_KEY"
-    "09|gpt-5.3-codex|gpt_5_3_codex|OPENAI_API_KEY"
-    "10|gpt-5.4|gpt_5_4|OPENAI_API_KEY"
-    "11|claude-opus-4-7|claude_opus_4_7|ANTHROPIC_API_KEY"
-    "12|gpt-5.5|gpt_5_5|OPENAI_API_KEY"
-    "13|claude-opus-4-8|claude_opus_4_8|ANTHROPIC_API_KEY"
-    "14|claude-sonnet-5|claude_sonnet_5|ANTHROPIC_API_KEY"
-    "15|gpt-5.6-sol|gpt_5_6_sol|OPENAI_API_KEY"
-    "16|gpt-5.6-terra|gpt_5_6_terra|OPENAI_API_KEY"
+    "13|claude-opus-5-5|claude_opus_5_5|ANTHROPIC_API_KEY"
+    "14|claude-sonnet-5-5|claude_sonnet_5_5|ANTHROPIC_API_KEY"
+    "08|gemini-3.5-flash-lite|gemini_3_5_flash_lite|GEMINI_API_KEY"
     "17|gpt-5.6-luna|gpt_5_6_luna|OPENAI_API_KEY"
     "18|gpt-6-astra|gpt_6_astra|OPENAI_API_KEY"
 )
