@@ -382,6 +382,92 @@ module AcpHandlers =
                            error = error |}
 
                     fail error artifact
+                | Ok(endpoint, timeoutMs) when
+                    endpoint.Transport = AcpTransportKind.Stdio
+                    && AcpPresets.PresetKind.Parse(node.GetAttrString("acp_preset", "")) = Some AcpPresets.Gemini
+                    ->
+                    let cwd =
+                        endpoint.WorkingDirectory |> Option.defaultValue workingDir |> Path.GetFullPath
+
+                    ensureDir cwd
+
+                    use deadline =
+                        Threading.CancellationTokenSource.CreateLinkedTokenSource(UnifiedLlm.HttpCancellation.token ())
+
+                    try
+                        let acpTimeout = TimeSpan.FromMilliseconds(float timeoutMs)
+
+                        let timeout =
+                            node.Timeout |> Option.map _.ToTimeSpan() |> Option.defaultValue acpTimeout
+
+                        if min acpTimeout timeout <= TimeSpan.Zero then
+                            raise (IOException("ACP stage timeout must be positive"))
+
+                        deadline.CancelAfter(min acpTimeout timeout)
+
+                        let unsupported =
+                            [ "max_turns"
+                              "max_tool_rounds"
+                              "command_timeout"
+                              "max_tokens"
+                              "system_prompt"
+                              "tool_hooks.pre"
+                              "tool_hooks.post" ]
+                            |> List.filter (fun key -> node.GetAttr(key).IsSome)
+
+                        if not unsupported.IsEmpty then
+                            let names = String.concat ", " unsupported
+                            raise (IOException($"Antigravity ACP cannot enforce {names}"))
+
+                        if node.ThreadId <> "" && not node.FreshSession then
+                            raise (IOException("Antigravity ACP stage cannot reuse thread_id"))
+
+                        let model =
+                            node.GetAttrString("llm_model", graph.GetGraphAttrString("llm_model", ""))
+
+                        let sessionId, response, selectedModel, effort, stop =
+                            Antigravity.prompt
+                                endpoint.Command.Value
+                                endpoint.Args
+                                cwd
+                                model
+                                (node.GetAttrString("reasoning_effort", ""))
+                                promptText
+                                permissionStrategy
+                                deadline.Token
+
+                        writeStageFile stageDir rootDir "response.md" response
+
+                        writeSessionArtifact
+                            stageDir
+                            rootDir
+                            {| session_id = sessionId
+                               stop_reason = stop |}
+
+                        let clipped = truncateForContext response
+
+                        let outcome =
+                            Outcome.Success(
+                                contextUpdates =
+                                    Map.ofList
+                                        [ "last_stage", node.Id
+                                          "last_response", clipped
+                                          $"acp.session_id.{node.Id}", sessionId
+                                          $"acp.output.{node.Id}", clipped
+                                          "llm.auth", "cli"
+                                          "llm.provider", "gemini"
+                                          "llm.model", selectedModel
+                                          "llm.reasoning_effort", effort ]
+                            )
+
+                        HandlerArtifacts.writeStatus stageDir rootDir outcome
+                        outcome
+                    with
+                    | :? OperationCanceledException -> fail "ACP request cancelled or timed out" {| cancelled = true |}
+                    | :? IOException as ex -> fail ex.Message {| error = ex.Message |}
+                    | :? JsonException -> fail "Malformed ACP response" {| error = "invalid JSON" |}
+                    | :? System.ComponentModel.Win32Exception ->
+                        fail "Cannot start Antigravity CLI" {| error = "CLI unavailable" |}
                 | Ok(endpoint, timeoutMs) ->
                     let effectiveWorkingDir =
                         endpoint.WorkingDirectory |> Option.defaultValue workingDir

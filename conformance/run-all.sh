@@ -121,6 +121,9 @@ run_signed_in_group() {
 run_default_suite() {
     local filter="$1"
     local current_category=""
+    local tests
+    tests="$(discover_tests "$filter")" || return 1
+    [[ -n "$tests" ]] || { echo "No conformance cases discovered" >&2; return 1; }
     while IFS= read -r test_script; do
         local rel_path
         rel_path="${test_script#"$SCRIPT_DIR"/}"
@@ -133,7 +136,7 @@ run_default_suite() {
         fi
 
         run_test "$test_script"
-    done < <(discover_tests "$filter")
+    done <<< "$tests"
 }
 
 # ── Main ────────────────────────────────────────────────────────────
@@ -142,8 +145,8 @@ main() {
     local provider="${2:-all}"
 
     if [[ "$filter" == --signed-in ]]; then
-        if [[ "$provider" != all && "$provider" != codex && "$provider" != claude && "$provider" != mixed ]] || [[ "$#" -gt 2 ]]; then
-            echo "Usage: $0 --signed-in [all|codex|claude|mixed]" >&2
+        if [[ "$provider" != all && "$provider" != codex && "$provider" != claude && "$provider" != mixed && "$provider" != controls && "$provider" != gemini ]] || [[ "$#" -gt 2 ]]; then
+            echo "Usage: $0 --signed-in [all|codex|claude|mixed|controls|gemini]" >&2
             return 1
         fi
         if [[ "${ATTRACTOR_BIN:-}" != /* || ! -x "$ATTRACTOR_BIN" ]]; then
@@ -156,8 +159,8 @@ main() {
             OPENAI_API_BASE CODEX_BASE_URL CHATGPT_BASE_URL \
             ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL \
             CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY \
-            CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_SIMPLE
-        if [[ "$provider" != mixed ]] && ! (
+            CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_SIMPLE GEMINI_API_KEY GOOGLE_API_KEY
+        if [[ "$provider" != mixed && "$provider" != controls ]] && ! (
             cd "${TMPDIR:-/tmp}" && node --version && go version && python3 --version && ruby --version && gcc --version
         ) >/dev/null 2>&1; then
             echo "Signed-in generation fixtures require Node.js, Go, Python 3, Ruby, and a C compiler on PATH from a temporary directory." >&2
@@ -182,6 +185,14 @@ main() {
         fi
         if [[ "$provider" == all || "$provider" == mixed ]]; then
             run_signed_in_group "Codex and Claude" 1 "" "" signed-in/mixed
+        fi
+        if [[ "$provider" == all || "$provider" == gemini ]]; then
+            run_signed_in_group "Antigravity" 10 gemini gemini-helium \
+                07-models/08-gemini-3-flash-preview 08-coding-agent/03-gemini-3-flash-preview
+            run_signed_in_group "Antigravity controls" 1 "" "" signed-in/gemini
+        fi
+        if [[ "$provider" == all || "$provider" == controls ]]; then
+            run_signed_in_group "Native controls" 3 "" "" signed-in/controls
         fi
     else
         run_default_suite "$filter"

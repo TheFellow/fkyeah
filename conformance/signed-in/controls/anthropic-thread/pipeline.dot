@@ -1,0 +1,7 @@
+digraph Thread {
+    start [shape=Mdiamond]
+    first [type="coding_agent", llm_model="claude-sonnet-5-5", thread_id="shared", system_prompt="When asked for the secret, output only the remembered value. Do not use tools.", prompt="Remember the secret 714928. Reply only READY."]
+    next [type="coding_agent", llm_model="claude-sonnet-5-5", thread_id="shared", prompt="What was the secret? Reply with just the value. Do not use tools."]
+    end [shape=Msquare]
+    start -> first -> next -> end
+}

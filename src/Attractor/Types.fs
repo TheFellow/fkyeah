@@ -541,6 +541,7 @@ module KnownAttributes =
               "llm_model"
               "llm_provider"
               "reasoning_effort"
+              "codex_app_server"
               "auto_status"
               "allow_partial"
               "max_visits"

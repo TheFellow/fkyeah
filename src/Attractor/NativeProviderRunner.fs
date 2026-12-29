@@ -17,6 +17,13 @@ module NativeProviderRunner =
     type Request =
         { Provider: string
           Model: string
+          NodeId: string
+          Interactive: bool
+          Persist: bool
+          PriorThread: string option
+          Instructions: string
+          Effort: string
+          MaxTurns: int option
           Prompt: string
           WorkingDirectory: string
           Timeout: TimeSpan
@@ -29,6 +36,7 @@ module NativeProviderRunner =
 
     type Response =
         { Text: string
+          ThreadId: string option
           ToolOutput: string
           Usage: Usage option }
 
@@ -84,21 +92,8 @@ module NativeProviderRunner =
         | :? Win32Exception -> Error $"Cannot launch {binary}. Install or update the provider CLI and check PATH."
         | :? IOException -> Error $"Could not communicate with the {binary} CLI"
 
-    let private field name (json: JsonElement) =
-        match json.ValueKind with
-        | JsonValueKind.Object ->
-            match json.TryGetProperty(name: string) with
-            | true, value -> value
-            | false, _ -> Unchecked.defaultof<JsonElement>
-        | _ -> Unchecked.defaultof<JsonElement>
-
-    let private stringField name json =
-        let value = field name json
-
-        if value.ValueKind = JsonValueKind.String then
-            value.GetString()
-        else
-            ""
+    let private field = JsonRpc.StdioPeer.field
+    let private stringField = JsonRpc.StdioPeer.str
 
     let private tokenCount name json =
         let value = field name json
@@ -216,6 +211,7 @@ module NativeProviderRunner =
         if output.ExitCode = 0 && completed && not (String.IsNullOrWhiteSpace(answer)) then
             Ok
                 { Text = answer
+                  ThreadId = None
                   ToolOutput = String.concat "\n" toolOutput
                   Usage = usage }
         else
@@ -224,7 +220,9 @@ module NativeProviderRunner =
     let private claudeResponse (model: string) output =
         let mutable success = false
         let mutable answer = ""
+        let mutable exceededTurns = false
         let mutable differentModel = false
+        let mutable sessionId = None
         let mutable usage = None
         let toolOutput = ResizeArray<string>()
 
@@ -239,9 +237,16 @@ module NativeProviderRunner =
                     if not (String.IsNullOrWhiteSpace(value)) then
                         toolOutput.Add(value)
             | "result" ->
+                exceededTurns <- stringField "subtype" event = "error_max_turns"
+
                 success <-
                     stringField "subtype" event = "success"
                     && (field "is_error" event).ValueKind = JsonValueKind.False
+
+                let id = stringField "session_id" event
+
+                if Guid.TryParse(id) |> fst then
+                    sessionId <- Some id
 
                 answer <- stringField "result" event
                 let modelUsage = field "modelUsage" event
@@ -262,11 +267,14 @@ module NativeProviderRunner =
         for line in output.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries) do
             parseJson consume line |> ignore
 
-        if differentModel then
+        if exceededTurns then
+            Error "Claude Code reached the stage max_turns limit."
+        elif differentModel then
             Error $"Claude Code reported using a different model than {model}. Select an eligible model explicitly."
         elif output.ExitCode = 0 && success && not (String.IsNullOrWhiteSpace(answer)) then
             Ok
                 { Text = answer
+                  ThreadId = sessionId
                   ToolOutput = String.concat "\n" toolOutput
                   Usage = usage }
         else
@@ -327,6 +335,12 @@ module NativeProviderRunner =
           "sandbox_workspace_write.writable_roots=[]"
           "-c"
           "sandbox_workspace_write.network_access=false"
+          if request.Instructions <> "" then
+              "-c"
+              "developer_instructions=" + JsonSerializer.Serialize(request.Instructions)
+          if request.Effort <> "" then
+              "-c"
+              "model_reasoning_effort=" + JsonSerializer.Serialize(request.Effort)
           "-m"
           request.Model
           "-" ]
@@ -356,11 +370,29 @@ module NativeProviderRunner =
                   tools ]
 
         [ "-p"
+          if request.Instructions <> "" then
+              "--append-system-prompt"
+              request.Instructions
+          if request.Effort <> "" then
+              "--effort"
+              request.Effort
+          match request.MaxTurns with
+          | Some turns ->
+              "--max-turns"
+              turns.ToString(Globalization.CultureInfo.InvariantCulture)
+          | None -> ()
+          "--system-prompt-snapshot"
+          "off"
           "--safe-mode"
           "--strict-mcp-config"
           "--disallowed-tools"
           "mcp__*"
-          "--no-session-persistence"
+          match request.Persist, request.PriorThread with
+          | true, Some id ->
+              "--resume"
+              id
+          | true, None -> ()
+          | false, _ -> "--no-session-persistence"
           "--disable-slash-commands"
           "--output-format"
           "stream-json"
@@ -444,9 +476,43 @@ module NativeProviderRunner =
                         else
                             request.Prompt
 
-                    execute binary request.WorkingDirectory (arguments request) prompt deadline.Token)
-                |> Result.bind (parse request.Model)
-            with :? OperationCanceledException ->
+                    if binary = "codex" && request.Interactive then
+                        let sandbox =
+                            match request.Access with
+                            | ReadOnly -> "read-only"
+                            | WorkspaceWrite -> "workspace-write"
+                            | FullAccess -> "danger-full-access"
+
+                        let answer, output, thread =
+                            CodexConversation.run
+                                request.NodeId
+                                request.WorkingDirectory
+                                request.Model
+                                sandbox
+                                request.Instructions
+                                request.Effort
+                                prompt
+                                request.PriorThread
+                                request.Persist
+                                deadline.Token
+
+                        Ok
+                            { Text = answer
+                              ToolOutput = output
+                              Usage = None
+                              ThreadId = Some thread }
+                    else
+                        execute binary request.WorkingDirectory (arguments request) prompt deadline.Token
+                        |> Result.bind (parse request.Model)
+                        |> Result.bind (fun response ->
+                            if request.Persist && response.ThreadId.IsNone then
+                                Error "Provider omitted the requested session ID"
+                            else
+                                Ok response))
+            with
+            | :? JsonException -> Error "Invalid provider protocol message"
+            | :? IOException as ex -> Error ex.Message
+            | :? OperationCanceledException ->
                 if outerToken.IsCancellationRequested then
                     Error $"{binary} request was cancelled."
                 else

@@ -1,0 +1,6 @@
+digraph modern_acp {
+    start [shape=Mdiamond]
+    agent [shape=tab, type="acp.agent", acp_preset="gemini", prompt="check ACP"]
+    done [shape=Msquare]
+    start -> agent -> done
+}

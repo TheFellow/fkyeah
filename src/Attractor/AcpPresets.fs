@@ -61,8 +61,8 @@ module AcpPresets =
               TimeoutMs = envIntOr "ATTRACTOR_CLAUDE_ACP_TIMEOUT_SECONDS" (180 * 1000)
               Transport = AcpTransportKind.Stdio }
         | Gemini ->
-            { Command = envOr "ATTRACTOR_GEMINI_ACP_AGENT_BIN" "gemini"
-              Args = [ "--yolo" ]
+            { Command = envOr "ATTRACTOR_GEMINI_ACP_AGENT_BIN" "agy"
+              Args = [ "acp"; "--sandbox" ]
               WorkingDirectory = envOr "ATTRACTOR_GEMINI_ACP_CWD" workingDir
               TimeoutMs = envIntOr "ATTRACTOR_GEMINI_ACP_TIMEOUT_SECONDS" (120 * 1000)
               Transport = AcpTransportKind.Stdio }

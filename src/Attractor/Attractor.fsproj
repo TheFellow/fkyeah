@@ -22,13 +22,14 @@
     <Compile Include="Stylesheet.fs" />
     <Compile Include="Events.fs" />
     <Compile Include="Interviewer.fs" />
+    <Compile Include="AcpPresets.fs" />
     <Compile Include="Validation.fs" />
     <Compile Include="Transforms.fs" />
     <Compile Include="ContextPrompt.fs" />
     <Compile Include="HandlerContracts.fs" />
     <Compile Include="McpHandlers.fs" />
-    <Compile Include="AcpPresets.fs" />
     <Compile Include="AcpHandlers.fs" />
+    <Compile Include="CodexConversation.fs" />
     <Compile Include="NativeProviderRunner.fs" />
     <Compile Include="Handlers.fs" />
     <Compile Include="Engine.fs" />

@@ -1,0 +1,6 @@
+digraph Gemini {
+    start [shape=Mdiamond]
+    agent [type="acp.agent", acp_preset="gemini", llm_model="gemini-helium", reasoning_effort="low", prompt="Create google-check.txt containing exactly ANTIGRAVITY_OK, then read it back and reply with its contents."]
+    done [shape=Msquare]
+    start -> agent -> done
+}

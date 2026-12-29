@@ -52,7 +52,7 @@ module LiveApiHelpers =
         match provider with
         | "anthropic" -> "claude-sonnet-4-5"
         | "openai" -> "gpt-4o-mini"
-        | "gemini" -> "gemini-2.5-flash"
+        | "gemini" -> "gemini-3.5-flash-lite"
         | _ -> failwithf "Unknown provider: %s" provider
 
 // ============================================================================
@@ -78,7 +78,8 @@ module SmokeTest =
         Directory.CreateDirectory(logsDir) |> ignore
 
         try
-            let registry = HandlerRegistry.CreateDefault(llmClient = client)
+            let registry =
+                HandlerRegistry.CreateDefault(llmClient = client, backend = Program.LlmBackend(client))
 
             let config =
                 { RunConfig.Default(logsDir) with
@@ -86,6 +87,7 @@ module SmokeTest =
 
             let result = Engine.run graph config
             Assert.Equal(StageStatus.Success, result.FinalOutcome.Status)
+            Assert.Contains("SMOKE_TEST_PASSED", File.ReadAllText(Path.Combine(logsDir, "task", "response.md")))
             Assert.True(result.CompletedNodes.Length >= 2) // start + task (exit may or may not be counted)
         finally
             try

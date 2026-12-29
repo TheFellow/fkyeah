@@ -17,7 +17,7 @@ Built from three [NLSpecs](https://github.com/strongdm/attractor#terminology):
 
 ### Run with Codex or Claude Code sign-in
 
-Install the provider CLI on the machine running fkyeah. The signed-in conformance run uses Codex CLI `0.177.4` and Claude Code `2.1.346`.
+Install the provider CLI on the machine running fkyeah. The signed-in conformance run uses Codex CLI `0.180.0` and Claude Code `2.1.358`.
 
 ```bash
 codex login                         # ChatGPT account
@@ -33,9 +33,26 @@ Run `attractor --status` to see the configured API key variables, local CLI sign
 
 The run summary reports signed-in token counts when the provider CLI supplies them. It also shows Claude Code list-price estimates when available. Actual charges and subscription usage are tracked by the provider.
 
-The provider CLI keeps its own account session. For CLI sign-in, clear any conflicting credential or custom endpoint overrides. Generation stages request text with read-only permissions. Set `timeout` to bound each stage attempt. When a stage specifies tool hooks, turn limits, reusable thread IDs, per-command timeouts, max tokens, or reasoning effort, fkyeah warns and runs the signed-in stage without enforcing those settings. Subscription usage stays with the provider. Caching and trace output apply to stages that use the HTTP adapters.
+The provider CLI owns its account session. Clear conflicting credential and endpoint overrides for CLI sign-in. The stage timeout covers sign-in, model work and tool execution. HTTP caching and tracing apply to direct API stages.
 
-Signed-in coding stages have full filesystem and network access by default on local runs and resumes. Pass `--sandboxed --auto-approve` to run them in the provider's workspace sandbox. `--yolo` selects full access explicitly. Omit `--auto-approve` to keep pipeline human gates interactive. The HTTP server uses the workspace sandbox for signed-in coding stages.
+| Signed-in stage control | Codex | Claude Code |
+| --- | --- | --- |
+| `system_prompt` | Developer instructions | Appended system instructions |
+| `reasoning_effort` | Model reasoning effort | CLI effort flag |
+| Reusable `thread_id` | App-server thread | Claude session |
+| `max_turns` | Positive limit fails preflight | Claude agentic turns, default 20 for coding stages |
+| `max_tool_rounds`, `command_timeout`, `max_tokens`, tool hooks | Stage fails before invoking the agent | Stage fails before invoking the agent |
+
+Signed-in coding stages default to high reasoning effort. Set `max_turns=0` to omit the turn cap. Use `fresh_session=true` for independent attempts. For a reusable thread, keep the provider session store on the machine that resumes the pipeline. The checkpoint maps the graph's thread name to the provider's session ID. A provider can perform multiple model requests in one user turn.
+
+Local signed-in coding stages use the workspace sandbox by default and keep pipeline human gates interactive. Use `--auto-approve` for unattended human gates. Use `--yolo` to grant full local filesystem and network access explicitly. Shell stages can own Git commits, pushes and independent validation.
+
+**Supervising Codex.** Set `codex_app_server=true` on a signed-in OpenAI stage or specify a reusable `thread_id`. One-shot stages otherwise use `codex exec`. With `attractor serve --provider-auth cli`, `GET /pipelines/{id}/turns` lists active turn IDs and nodes. The pipeline event stream carries Codex progress. Under `/pipelines/{id}/turns/{turn}`:
+
+- POST `steer` with `{"text":"..."}` to submit new guidance, or POST `interrupt` to interrupt the turn.
+- GET `approvals` to inspect pending command and file-change requests. POST `approvals/{request}/accept` or `approvals/{request}/decline` for a one-time decision. These approvals apply to workspace-write server turns. The stage deadline still applies.
+
+**Google account sign-in.** Install Antigravity CLI (`agy`), sign in with `agy acp --login`, then use an explicit `type="acp.agent", acp_preset="gemini"` stage. fkyeah launches `agy acp --sandbox` and negotiates ACP v1. Set `llm_model` and `reasoning_effort` to select an available ACP model and thought level. For example, the live conformance case uses `gemini-helium` with `low` effort. Ordinary Gemini model stages continue to use the Gemini HTTP adapter.
 
 See [signed-in conformance](conformance/README.md#codex-and-claude-code-sign-in) for the key-free acceptance run.
 

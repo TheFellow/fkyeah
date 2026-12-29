@@ -83,8 +83,11 @@ run_pipeline_live() {
         local signed_in_pipeline="$dot_file"
         if [[ -n "${CONFORMANCE_SIGNED_IN_MODEL:-}" ]]; then
             signed_in_pipeline="$LOGS_DIR/signed-in.dot"
-            sed -E 's/llm_model="[^"]*"/llm_model="'"${CONFORMANCE_SIGNED_IN_MODEL}"'"/g' \
-                "$dot_file" >"$signed_in_pipeline"
+            local model_attrs="llm_model=\"$CONFORMANCE_SIGNED_IN_MODEL\""
+            if [[ "$CONFORMANCE_SIGNED_IN_PROVIDER" == gemini ]]; then
+                model_attrs="$model_attrs, type=\"acp.agent\", acp_preset=\"gemini\""
+            fi
+            sed -E "s/llm_model=\"[^\"]*\"/$model_attrs/g" "$dot_file" >"$signed_in_pipeline"
         fi
         (
             cd "$LOGS_DIR"
@@ -124,7 +127,7 @@ require_env() {
     local var_name="$1"
     if [[ "${CONFORMANCE_SIGNED_IN:-0}" == 1 ]]; then
         case "$var_name" in
-            OPENAI_API_KEY|ANTHROPIC_API_KEY) return 0 ;;
+            OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY) return 0 ;;
         esac
     fi
     if [[ -z "${!var_name:-}" ]]; then

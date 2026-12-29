@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+import json
+import sys
+
+if sys.argv[1:] == ["login", "status"]:
+    print("Logged in using ChatGPT")
+    sys.exit()
+assert sys.argv[1] == "app-server"
+
+
+def send(**fields):
+    print(json.dumps(fields), flush=True)
+
+
+def receive():
+    return json.loads(input())
+
+
+init = receive()
+assert init["method"] == "initialize"
+send(id=init["id"], result={})
+assert receive()["method"] == "initialized"
+start = receive()
+assert start["method"] == "thread/start"
+assert start["params"]["sandbox"] == "workspace-write"
+assert start["params"]["approvalsReviewer"] == "user"
+assert start["params"]["approvalPolicy"] == "on-request"
+send(id=start["id"], result={"thread": {"id": "thread"}})
+turn = receive()
+assert turn["method"] == "turn/start"
+send(id=turn["id"], result={"turn": {"id": "turn"}})
+params = {"threadId": "thread", "turnId": "turn"}
+send(method="item/commandExecution/requestApproval", id=130, params={**params, "command": "fixture"})
+decision = receive()
+assert decision["id"] == 130 and decision["result"]["decision"] == "decline"
+steer = receive()
+assert steer["method"] == "turn/steer"
+assert steer["params"]["expectedTurnId"] == "turn"
+assert steer["params"]["input"][0]["text"] == "new guidance"
+send(id=steer["id"], result={"turnId": "turn"})
+interrupt = receive()
+assert interrupt["method"] == "turn/interrupt"
+send(id=interrupt["id"], result={})
+send(method="turn/completed", params={**params, "turn": {"id": "turn", "status": "interrupted"}})

@@ -10,7 +10,7 @@ open Attractor
 open UnifiedLlm
 
 let mutable verbose = true
-let cliVersion = "0.22.0"
+let cliVersion = "0.23.0"
 let mutable tracePath: string option = None
 let mutable cacheEnabled = false
 let mutable cacheDirectory: string option = None
@@ -48,6 +48,9 @@ type LlmBackend(llmClient: Client) =
     interface ICodergenBackend with
         member _.Run(node, prompt, context) =
             try
+                if node.GetAttrString("codex_app_server", "false") = "true" then
+                    raise (ValidationError("codex_app_server requires the signed-in OpenAI runner"))
+
                 let model =
                     if node.LlmModel <> "" then
                         node.LlmModel
@@ -77,7 +80,8 @@ type LlmBackend(llmClient: Client) =
                 let preparedContext =
                     ContextPrompt.preparePromptContext (resolveContextFidelity node) context goal
 
-                let systemMsg = preparedContext.SystemMessage
+                let systemMsg =
+                    String.concat "\n\n" [ node.GetAttrString("system_prompt", ""); preparedContext.SystemMessage ]
 
                 if verbose then
                     let providerStr = provider |> Option.defaultValue "auto"
@@ -94,12 +98,9 @@ type LlmBackend(llmClient: Client) =
 
                 // Read reasoning effort from node (set by stylesheet or attribute)
                 let reasoningEffort =
-                    let re = node.ReasoningEffort
-
-                    if re <> "" && re <> "high" then
-                        Some re // "high" is default, don't send explicitly
-                    else
-                        None
+                    node.GetAttr("reasoning_effort")
+                    |> Option.map _.AsString()
+                    |> Option.filter (String.IsNullOrWhiteSpace >> not)
 
                 // Read previous response ID for conversation chaining (OpenAI Responses API)
                 let prevResponseId =
@@ -109,7 +110,10 @@ type LlmBackend(llmClient: Client) =
                 let messages =
                     [ UnifiedLlm.Message.System(systemMsg); UnifiedLlm.Message.User(prompt) ]
 
-                let maxTokens = Reasoning.recommendMaxTokens reasoningEffort 16384
+                let maxTokens =
+                    node.GetAttr("max_tokens")
+                    |> Option.bind _.AsInt()
+                    |> Option.defaultWith (fun () -> Reasoning.recommendMaxTokens reasoningEffort 16384)
 
                 let request =
                     { Request.Create(model, messages) with
@@ -291,7 +295,7 @@ Options:
   --validate         Validate the DOT file without executing
   --resume <dir>     Resume from checkpoint in the given logs directory
   --auto-approve     Auto-approve all human gates (no interactive prompts)
-  --yolo             Give local signed-in coding stages full access (default)
+  --yolo             Give local signed-in coding stages full access
   --sandboxed        Use the provider workspace sandbox for local signed-in coding stages
   --simulate         Run with simulated LLM responses (no API keys needed)
   --provider-auth    auto (default), api (require API keys), or cli (require provider sign-in)
@@ -312,8 +316,8 @@ Environment:
   OPENROUTER_API_KEY Enables live OpenRouter calls (provider=openrouter)
 
 Without a provider API key, auto uses the account signed in via `codex login` or `claude auth login`.
-Local signed-in coding stages have full filesystem and network access by default.
-Use --sandboxed --auto-approve for workspace-sandboxed coding stages.
+Local signed-in coding stages use the workspace sandbox by default.
+Use --auto-approve to accept pipeline human gates automatically.
 Without --auto-approve, human gates stay interactive."""
 
 let printSchema () =
@@ -418,6 +422,7 @@ let printSchema () =
 #   max_turns          Integer   Maximum agent turns (default: 20)
 #   max_tool_rounds    Integer   Maximum tool rounds per input (default: 25)
 #   command_timeout    Duration  Timeout per shell command (default: "120s")
+#   codex_app_server   Boolean   Run a signed-in Codex stage using app-server.
 #   system_prompt      String    System instructions for the agent session
 #   acp_preset         String    ACP stdio preset: codex | claude-code | gemini.
 #                                Preset defaults command/args/working directory/timeout;
@@ -834,6 +839,7 @@ let private printAuthStatus (mode: ProviderAuth) (simulate: bool) =
             match signIn with
             | Some(Ok()) -> "signed in"
             | Some(Result.Error reason) -> reason
+            | None when provider = "gemini" -> "use an acp.agent stage with acp_preset=gemini for Antigravity sign-in"
             | None -> "unsupported"
 
         printfn "  %s: %s" label selected
@@ -869,7 +875,13 @@ let private printUsageSummary (api: CostLedger, native: ConcurrentBag<string * N
                 let total = estimates |> Array.sum |> float
                 printfn "  Provider list-price estimate: $%.4f (runs=%d)" total estimates.Length
 
-let private makeRegistry (autoApprove: bool) (yolo: bool) (simulate: bool) (providerAuth: ProviderAuth) =
+let private makeRegistry
+    (autoApprove: bool)
+    (allowWorkspaceEdits: bool)
+    (yolo: bool)
+    (simulate: bool)
+    (providerAuth: ProviderAuth)
+    =
     let api = CostLedger.inMemory ()
     let native = ConcurrentBag<string * NativeProviderRunner.Usage option>()
 
@@ -895,7 +907,7 @@ let private makeRegistry (autoApprove: bool) (yolo: bool) (simulate: bool) (prov
             HandlerRegistry.CreateDefault(
                 interviewer = interviewer,
                 acpPermissionStrategy = acpPermissionStrategy,
-                nativeAutoApprove = autoApprove,
+                nativeAutoApprove = allowWorkspaceEdits,
                 nativeFullAccess = yolo,
                 recordNativeUsage = native.Add
             )
@@ -912,7 +924,11 @@ let private makeRegistry (autoApprove: bool) (yolo: bool) (simulate: bool) (prov
 
             let backend = LlmBackend(llmClient) :> ICodergenBackend
 
-            let nativeAutoApprove = if providerAuth = Auto then Some autoApprove else None
+            let nativeAutoApprove =
+                if providerAuth = Auto then
+                    Some allowWorkspaceEdits
+                else
+                    None
 
             let useNativeProvider (provider: string) =
                 NativeProviderRunner.supportsProvider provider
@@ -944,7 +960,7 @@ let run
     (simulate: bool)
     (providerAuth: ProviderAuth)
     =
-    let registry, usage = makeRegistry autoApprove yolo simulate providerAuth
+    let registry, usage = makeRegistry autoApprove true yolo simulate providerAuth
 
     let emitter = EventEmitter()
     emitter.AddObserver(ConsoleEventObserver())
@@ -1004,7 +1020,7 @@ let resume
             eprintfn "Specify a DOT file when resuming: attractor <file.dot> --resume <logs-dir>"
             ExitConfigError
         | Some f ->
-            let registry, usage = makeRegistry autoApprove yolo simulate providerAuth
+            let registry, usage = makeRegistry autoApprove true yolo simulate providerAuth
 
             let source = File.ReadAllText(f)
             let (graph, _) = Transforms.preparePipeline source None
@@ -1106,6 +1122,7 @@ type PipelineRunRecord =
       Interviewer: HttpInterviewer
       Cancellation: CancellationTokenSource
       EventQueue: ConcurrentQueue<string>
+      Finished: TaskCompletionSource<unit>
       mutable Status: string
       mutable CurrentNode: string
       mutable FinalStatus: string
@@ -1218,7 +1235,7 @@ let serve (port: int) (providerAuth: ProviderAuth) =
         let id = Guid.NewGuid().ToString("N")
         let logsRoot = Path.Combine(".ai", "attractor-logs", id)
         let interviewer = HttpInterviewer()
-        let registry, _ = makeRegistry autoApprove false simulate providerAuth
+        let registry, _ = makeRegistry autoApprove autoApprove false simulate providerAuth
 
         if not autoApprove then
             registry.Register("wait.human", Handlers.WaitForHumanHandler(interviewer))
@@ -1229,6 +1246,7 @@ let serve (port: int) (providerAuth: ProviderAuth) =
               Interviewer = interviewer
               Cancellation = new CancellationTokenSource()
               EventQueue = ConcurrentQueue<string>()
+              Finished = TaskCompletionSource<unit>(TaskCreationOptions.RunContinuationsAsynchronously)
               Status = "queued"
               CurrentNode = ""
               FinalStatus = ""
@@ -1240,6 +1258,8 @@ let serve (port: int) (providerAuth: ProviderAuth) =
             Result.Error ExitConfigError
         else
             Task.Run(fun () ->
+                CodexConversation.runId.Value <- id
+                CodexConversation.eventSink.Value <- Action<string>(run.EventQueue.Enqueue)
                 let serverToken = UnifiedLlm.HttpCancellation.token ()
                 use scope = UnifiedLlm.HttpCancellation.scope ()
                 use serverCancellation = serverToken.Register(UnifiedLlm.HttpCancellation.cancel)
@@ -1277,13 +1297,12 @@ let serve (port: int) (providerAuth: ProviderAuth) =
                 if run.Cancellation.IsCancellationRequested || serverToken.IsCancellationRequested then
                     run.Status <- "cancelled"
 
-                ())
+                run.Finished.SetResult(()))
             |> ignore
 
             Result.Ok run
 
-    let rec loop () =
-        let ctx = listener.GetContext()
+    let handle (ctx: HttpListenerContext) =
         let req = ctx.Request
         let resp = ctx.Response
 
@@ -1358,14 +1377,41 @@ let serve (port: int) (providerAuth: ProviderAuth) =
                             writer.Write(evt)
                             writer.Write("\n\n")
                             writer.Flush()
+                        elif run.Finished.Task.IsCompleted && run.EventQueue.IsEmpty then
+                            keepStreaming <- false
                         else
                             Thread.Sleep(200)
 
-                            if run.Status = "completed" || run.Status = "failed" || run.Status = "cancelled" then
-                                keepStreaming <- false
-
                     resp.OutputStream.Close()
                 | false, _ -> writeJson resp 404 (box {| error = "pipeline not found" |})
+
+            | "GET", [ "pipelines"; id; "turns"; turn; "approvals" ] ->
+                writeJson resp 200 (box (CodexConversation.pending id turn))
+
+            | "POST", [ "pipelines"; id; "turns"; turn; "approvals"; item; decision ] when
+                decision = "accept" || decision = "decline"
+                ->
+                if CodexConversation.decide id turn item (decision = "accept") then
+                    writeJson resp 202 (box {| status = "submitted" |})
+                else
+                    writeJson resp 409 (box {| error = "approval is no longer pending" |})
+
+            | "GET", [ "pipelines"; id; "turns" ] -> writeJson resp 200 (box (CodexConversation.turns id))
+
+            | "POST", [ "pipelines"; id; "turns"; turn; action ] when action = "steer" || action = "interrupt" ->
+                let input =
+                    if action = "interrupt" then
+                        None
+                    else
+                        use doc = JsonDocument.Parse(readRequestBody req)
+                        Some(doc.RootElement.GetProperty("text").GetString())
+
+                if input |> Option.exists String.IsNullOrWhiteSpace then
+                    writeJson resp 400 (box {| error = "text is required" |})
+                elif CodexConversation.control id turn input then
+                    writeJson resp 202 (box {| status = "submitted" |})
+                else
+                    writeJson resp 409 (box {| error = "turn is no longer active" |})
 
             | "POST", [ "pipelines"; id; "cancel" ] ->
                 match runs.TryGetValue(id) with
@@ -1417,10 +1463,17 @@ let serve (port: int) (providerAuth: ProviderAuth) =
         with ex ->
             writeJson resp 500 (box {| error = ex.Message |})
 
-        loop ()
-
     try
-        loop ()
+        while listener.IsListening do
+            let ctx = listener.GetContext()
+
+            Task.Run(fun () ->
+                try
+                    handle ctx
+                with :? HttpListenerException ->
+                    ())
+            |> ignore
+
         ExitSuccess
     finally
         listener.Stop()
@@ -1516,7 +1569,7 @@ let main args =
             printUsage ()
             if showHelp then ExitSuccess else ExitConfigError
         | Ok mode ->
-            let yolo = defaultArg nativeFullAccess true
+            let yolo = defaultArg nativeFullAccess false
 
             try
                 match resumeDir with

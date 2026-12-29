@@ -182,7 +182,7 @@ let ``Status reports available authentication without running a stage or printin
             Assert.Empty(Directory.GetFiles(root, "created.txt", SearchOption.AllDirectories)))
 
 [<Fact>]
-let ``Native sign in warns about unsupported controls and preserves text and coding artifacts`` () =
+let ``Native sign in applies supported controls and preserves text and coding artifacts`` () =
     if not (OperatingSystem.IsWindows()) then
         withFixture (fun root ->
             let workspace = Directory.CreateDirectory(Path.Combine(root, "work"))
@@ -192,27 +192,28 @@ let ``Native sign in warns about unsupported controls and preserves text and cod
 digraph Mixed {
     graph [default_max_retry=0, model_stylesheet="#generate { llm_model: gpt-6-astra; } #edit { llm_model: claude-sonnet-5-5; }"]
     start [shape=Mdiamond]
-    generate [shape=box, max_tokens=256, prompt="Respond with fixed text"]
-    edit [shape=tab, cwd="work", max_turns=20, max_tool_rounds=10, command_timeout=5000,
-          thread_id="editing", reasoning_effort="low",
+    generate [shape=box, prompt="Respond with fixed text"]
+    edit [shape=tab, cwd="work", max_turns=7, system_prompt="Follow repository guidance",
+          reasoning_effort="low",
           prompt="Create created.txt in the current directory and check its contents"]
     done [shape=Msquare]
     start -> generate -> edit -> done
 }
 """
 
-            let exitCode, output = runCli root dot [ "--sandboxed"; "--auto-approve" ] []
+            let exitCode, output = runCli root dot [] []
             Assert.True((exitCode = 0), output)
 
-            Assert.Contains(
-                "Warning: signed-in openai stage 'generate' will run without enforcing max_tokens.",
-                output
-            )
+            let args = File.ReadAllLines(Path.Combine(workspace.FullName, "claude.args"))
 
-            Assert.Contains(
-                "Warning: signed-in anthropic stage 'edit' will run without enforcing thread_id, max_turns, max_tool_rounds, command_timeout, reasoning_effort.",
-                output
-            )
+            for value in
+                [ "--max-turns"
+                  "7"
+                  "--effort"
+                  "low"
+                  "--append-system-prompt"
+                  "Follow repository guidance" ] do
+                Assert.Contains(value, args)
 
             Assert.Contains("CLI sign-in (openai): completed=1 (in=100 out=2", output)
             Assert.Contains("CLI sign-in (anthropic): completed=1 (in=20 out=5", output)
@@ -230,7 +231,7 @@ digraph Mixed {
             Assert.Equal("written by Claude", File.ReadAllText(Path.Combine(workspace.FullName, "created.txt")).Trim()))
 
 [<Fact>]
-let ``Signed-in coding stages default to full access without auto-approve`` () =
+let ``Signed-in coding stages allow explicit full access without auto-approve`` () =
     if not (OperatingSystem.IsWindows()) then
         withFixture (fun root ->
             let codexWorkspace = Directory.CreateDirectory(Path.Combine(root, "codex-work"))
@@ -248,7 +249,7 @@ digraph Yolo {
 }
 """
 
-            let exitCode, output = runCli root dot [ "--provider-auth"; "cli" ] []
+            let exitCode, output = runCli root dot [ "--provider-auth"; "cli"; "--yolo" ] []
             Assert.True((exitCode = 0), output)
             Assert.Contains("read-only", File.ReadAllLines(Path.Combine(root, "codex.args")))
 
@@ -370,3 +371,24 @@ let ``Resume retries a recorded provider failure with no recovery edge`` () =
             Assert.True((recoveredCode = 0), recoveredOutput)
             Assert.Equal("success", status root "generate" "outcome")
             assertNativeProvider root "generate" "openai" "gpt-6-astra")
+
+[<Fact>]
+let ``Signed-in stages reject unenforceable limits before invoking the agent`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let dot = codexPipeline.Replace("shape=box", "shape=box, max_tokens=12")
+            let code, _ = runCli root dot [] []
+            Assert.NotEqual(0, code)
+            Assert.False(File.Exists(Path.Combine(root, "codex.called")))
+            Assert.Contains("cannot enforce max_tokens", File.ReadAllText(stageFile root "generate" "status.json")))
+
+[<Fact>]
+let ``Zero turn limit keeps workspace sandbox and coding effort defaults`` () =
+    if not (OperatingSystem.IsWindows()) then
+        withFixture (fun root ->
+            let dot = codexPipeline.Replace("shape=box", "shape=tab, max_turns=0")
+            let code, output = runCli root dot [] []
+            Assert.True((code = 0), output)
+            let args = File.ReadAllLines(Path.Combine(root, "codex.args"))
+            Assert.Contains("workspace-write", args)
+            Assert.Contains("model_reasoning_effort=\"high\"", args))

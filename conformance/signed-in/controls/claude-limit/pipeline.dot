@@ -1,0 +1,7 @@
+digraph Limit {
+    graph [default_max_retry=0]
+    start [shape=Mdiamond]
+    capped [type="coding_agent", llm_model="claude-sonnet-5-5", max_turns=1, prompt="Read the file pipeline-input.txt with Read and reply with its contents. You must use Read."]
+    end [shape=Msquare]
+    start -> capped -> end
+}

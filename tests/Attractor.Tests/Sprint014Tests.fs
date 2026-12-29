@@ -415,7 +415,8 @@ module AcpPresetTests =
                 Assert.Equal(AcpRuntime.AcpTransportKind.Stdio, codex.Transport)
                 Assert.Equal<string list>([ "exec"; "-m"; "gpt-5.6" ], codex.Args)
                 Assert.Equal("claude", claude.Command)
-                Assert.Equal("gemini", gemini.Command)
+                Assert.Equal("agy", gemini.Command)
+                Assert.Contains("acp", gemini.Args)
 
                 let endpoint = AcpPresets.toEndpoint codex
                 Assert.Equal(Some "codex", endpoint.Command)

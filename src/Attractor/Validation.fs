@@ -258,12 +258,17 @@ module Validation =
                     else
                         UnifiedLlm.ModelCatalog.tryResolveModel modelId
 
+                // Antigravity negotiates its account-specific catalog over ACP.
+                let usesAcpModel (node: Node) =
+                    ShapeMapping.resolveHandlerType node = "acp.agent"
+                    && AcpPresets.PresetKind.Parse(node.GetAttrString("acp_preset", "")) = Some AcpPresets.Gemini
+
                 // Per-node direct llm_model attribute
                 for kv in graph.Nodes do
                     let node = kv.Value
                     let model = node.LlmModel
 
-                    if model <> "" && (classify model).IsNone then
+                    if model <> "" && (classify model).IsNone && not (usesAcpModel node) then
                         diags.Add(
                             Diagnostic.Error(
                                 "model_known",
@@ -282,8 +287,11 @@ module Validation =
                     match Stylesheet.parse graph.ModelStylesheet with
                     | Ok parsed ->
                         for rule in parsed.Rules do
+                            let targets = graph.Nodes.Values |> Seq.filter rule.Selector.Matches |> Seq.toList
+                            let acpOnly = not targets.IsEmpty && targets |> List.forall usesAcpModel
+
                             for decl in rule.Declarations do
-                                if decl.Property = "llm_model" && (classify decl.Value).IsNone then
+                                if decl.Property = "llm_model" && (classify decl.Value).IsNone && not acpOnly then
                                     diags.Add(
                                         Diagnostic.Error(
                                             "model_known",

@@ -462,7 +462,16 @@ module Handlers =
                     context.Set("llm.auth", "api")
                     api.Execute({ node with Attributes = attributes }, context, graph, logsRoot) }
 
-    let private runNativeStage recordUsage mode (node: Node) (graph: Graph) workingDir prompt =
+    let private runNativeStage
+        recordUsage
+        mode
+        (node: Node)
+        (graph: Graph)
+        (context: Context)
+        workingDir
+        instructions
+        prompt
+        =
         let access =
             match mode with
             | Generate -> NativeProviderRunner.ReadOnly
@@ -471,18 +480,35 @@ module Handlers =
 
         let provider, model = resolveNativeTarget node graph
 
+        let persist = node.ThreadId <> "" && not node.FreshSession
+        let appServer = node.GetAttrString("codex_app_server", "false") = "true"
+
+        let supervised =
+            provider = "openai"
+            && (appServer || persist)
+            && not (String.IsNullOrEmpty(CodexConversation.runId.Value))
+
+        let maxTurns = node.GetAttr("max_turns") |> Option.bind _.AsInt()
+
         let unsupported =
-            [ "tool_hooks.pre"
+            [ if appServer && provider <> "openai" then
+                  "codex_app_server"
+              "tool_hooks.pre"
               "tool_hooks.post"
-              "max_turns"
+              if provider <> "anthropic" && maxTurns <> Some 0 then
+                  "max_turns"
               "max_tool_rounds"
               "command_timeout"
-              "max_tokens"
-              "reasoning_effort" ]
+              "max_tokens" ]
             |> List.filter (fun key -> node.GetAttr(key).IsSome)
 
         let unsupported =
-            if node.ThreadId <> "" && not node.FreshSession then
+            if
+                provider <> "openai"
+                && provider <> "anthropic"
+                && node.ThreadId <> ""
+                && not node.FreshSession
+            then
                 "thread_id" :: unsupported
             else
                 unsupported
@@ -492,7 +518,15 @@ module Handlers =
             | Some duration -> duration.ToTimeSpan()
             | None -> TimeSpan.FromSeconds(if mode = Generate then 120.0 else 180.0)
 
-        if mode = Code(false, false) then
+        if not unsupported.IsEmpty then
+            let attributes = String.concat ", " unsupported
+            Result.Error $"Signed-in {provider} stage '{node.Id}' cannot enforce {attributes}."
+        elif
+            node.GetAttr("max_turns").IsSome
+            && not (maxTurns |> Option.exists (fun n -> n >= 0))
+        then
+            Result.Error "Signed-in stage max_turns must be a nonnegative integer."
+        elif mode = Code(false, false) && not supervised then
             Result.Error "Sandboxed signed-in coding stages need --auto-approve to allow workspace edits and commands."
         elif
             node.GetAttr("timeout").IsSome
@@ -500,13 +534,28 @@ module Handlers =
         then
             Result.Error "Signed-in stage timeout must be a positive duration."
         else
-            if not unsupported.IsEmpty then
-                let attributes = String.concat ", " unsupported
-                eprintfn "Warning: signed-in %s stage '%s' will run without enforcing %s." provider node.Id attributes
+            let threadKey = $"llm.{provider}.thread.{node.ThreadId}"
 
             let request: NativeProviderRunner.Request =
                 { Provider = provider
                   Model = model
+                  NodeId = node.Id
+                  Interactive = persist || appServer
+                  Persist = persist
+                  PriorThread = if persist then context.TryGet(threadKey) else None
+                  Instructions = instructions
+                  MaxTurns =
+                    if maxTurns = Some 0 then
+                        None
+                    elif provider = "anthropic" && mode <> Generate then
+                        Some(defaultArg maxTurns 20)
+                    else
+                        maxTurns
+                  Effort =
+                    if mode = Generate then
+                        node.GetAttrString("reasoning_effort", "").Trim()
+                    else
+                        node.ReasoningEffort.Trim()
                   Prompt = prompt
                   WorkingDirectory = workingDir
                   Timeout = timeout
@@ -518,7 +567,9 @@ module Handlers =
                 recordUsage (provider, response.Usage)
 
                 let metadata =
-                    [ "llm.auth", "cli"
+                    [ if persist && response.ThreadId.IsSome then
+                          threadKey, response.ThreadId.Value
+                      "llm.auth", "cli"
                       "llm.model", model
                       "llm.provider", provider
                       "llm.last_node", node.Id ]
@@ -596,14 +647,15 @@ module Handlers =
                 let result =
                     match nativeExecution with
                     | Some mode ->
-                        let instructions =
-                            match mode with
-                            | Generate -> preparedContext.SystemMessage
-                            | Code _ -> node.GetAttrString("system_prompt", "")
+                        let instructions = node.GetAttrString("system_prompt", "")
 
-                        let input = String.concat "\n\n" [ instructions; prompt ]
+                        let input =
+                            if mode = Generate then
+                                String.concat "\n\n" [ preparedContext.SystemMessage; prompt ]
+                            else
+                                prompt
 
-                        runNativeStage recordUsage mode node graph workingDir input
+                        runNativeStage recordUsage mode node graph context workingDir instructions input
                         |> Result.mapError Outcome.Fail
                     | None ->
                         match backend with
@@ -669,6 +721,10 @@ module Handlers =
                         inferProviderFromModel model
 
                 match profileForProvider providerId model with
+                | _ when node.GetAttrString("codex_app_server", "false") = "true" ->
+                    let outcome = Outcome.Fail("codex_app_server requires the signed-in OpenAI runner")
+                    writeStatus stageDir rootDir outcome
+                    outcome
                 | None ->
                     let outcome = Outcome.Fail($"Unsupported coding_agent provider '{providerId}'")
                     writeStatus stageDir rootDir outcome

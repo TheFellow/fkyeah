@@ -28,9 +28,9 @@ ATTRACTOR_BIN="$PWD/src/Attractor.Cli/bin/Release/net11.0/Attractor.Cli" \
   ./conformance/run-all.sh --signed-in
 ```
 
-The full run expects 10 passes for Codex with `gpt-6-astra`, 10 passes for Claude Code with `claude-sonnet-5-5`, and one pass for a mixed-provider pipeline. Each provider runs all eight generation scenarios and both coding-agent scenarios. Because fixture names refer to their original API model, the runner substitutes the signed-in model pin in each temporary pipeline and checks provider, model, and auth metadata on completion.
+The full run expects 10 passes for Codex with `gpt-6-astra`, 10 passes for Claude Code with `claude-sonnet-5-5`, 10 passes for Antigravity with `gemini-helium`, one mixed-provider pipeline, three thread and turn-control cases, and one Antigravity workspace-edit case (35 total). Install Antigravity CLI and sign in with `agy acp --login` for the Google case. All three providers run all eight generation scenarios and both coding-agent scenarios. Because fixture names refer to their original API model, the runner substitutes the signed-in model pin in each temporary pipeline and checks provider, model, and auth metadata on completion. The Google signed-in cases also select the Gemini ACP preset.
 
-Append `codex`, `claude`, or `mixed` to rerun just that group. Skips and missing scenarios fail the run. The runner unsets API keys and alternate credential overrides and invokes fkyeah with automatic authentication. `CONFORMANCE_TIMEOUT_SIGNED_IN` sets the per-case timeout in seconds, with a default of 300.
+Append `codex`, `claude`, `mixed`, `controls`, or `gemini` to rerun just that group. Skips and missing scenarios fail the run. The runner unsets API keys and alternate credential overrides and invokes fkyeah with automatic authentication. `CONFORMANCE_TIMEOUT_SIGNED_IN` sets the per-case timeout in seconds, with a default of 300.
 
 The generation fixtures run in temporary directories. Put Node.js, Go, Python 3, Ruby, and a C compiler on `PATH` for the entire test process if your version manager selects runtimes by directory.
 
